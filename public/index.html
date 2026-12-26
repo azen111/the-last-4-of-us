@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0b0f24">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="app.webmanifest">
+<title>The Last 4 of Us</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-title" content="Last 4 of Us">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="view"></canvas>
+
+<main id="menu" class="screen">
+  <div class="card">
+    <h1>The Last 4 of Us</h1>
+    <p class="lead">Repair the portal. Escape the island. One of you will turn.</p>
+    <label for="name">Your name</label>
+    <input id="name" maxlength="14" autocomplete="off" spellcheck="false" placeholder="Hero">
+    <button id="create" class="big">Create a room</button>
+    <div class="or"><span>or join a friend</span></div>
+    <form id="joinform" class="row">
+      <input id="code" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="CODE" aria-label="Room code">
+      <button id="join">Join</button>
+    </form>
+    <p id="err" class="err" role="alert"></p>
+    <p class="how desk"><b>WASD</b> move · <b>Mouse</b> look · <b>Click</b> attack · <b>Q</b> special · <b>E</b> hold to use · <b>Space</b> jump · <b>Enter</b> chat</p>
+    <button id="ios" class="ghostbtn" hidden>Play full screen on iPhone</button>
+    <p class="how touch">Left thumb moves. Drag on the right to look. Hold the hand button to use things.</p>
+  </div>
+</main>
+
+<main id="lobby" class="screen" hidden>
+  <div class="card wide">
+    <div class="codeline"><div><small>Room code</small><strong id="lcode"></strong></div><button id="copy" class="ghostbtn">Copy invite link</button></div>
+    <div id="picks"></div>
+    <p id="pickinfo" class="note"></p>
+    <div id="seats"></div>
+    <div id="levelrow"><span>Difficulty</span><div id="levels"></div></div>
+    <p id="levelnote" class="note"></p>
+    <p id="lnote" class="note"></p>
+    <div class="row"><button id="leave" class="ghostbtn">Leave</button><button id="start" class="big">Start</button></div>
+  </div>
+</main>
+
+<div id="hud" hidden>
+  <div id="vig"></div>
+  <div id="top"><div id="clock">10:00</div><div id="bar"><i></i><b></b></div><div id="runes"></div><div id="goal"></div><div id="boss" hidden><span>The Frost King</span><i><b></b></i></div></div>
+  <div id="team"></div>
+  <canvas id="map" width="320" height="320"></canvas>
+  <div id="toasts" aria-live="polite"></div>
+  <div id="cross"></div>
+  <div id="prompt"><span></span><i><b></b></i></div>
+  <div id="self"><div id="hp"><i></i><span></span></div></div>
+  <div id="spbox"><div id="sp"></div><small id="spname"></small></div>
+  <div id="evil" hidden></div>
+  <div id="log"></div>
+  <form id="chat" hidden><input id="chatin" maxlength="120" autocomplete="off" placeholder="Say something..."><button>Send</button></form>
+  <div id="tools"><button id="bchat" aria-label="Chat"></button><button id="bfull" aria-label="Full screen"></button><button id="bmute" aria-label="Sound"></button><button id="bmenu" aria-label="Menu"></button></div>
+  <div id="touch">
+    <div id="stick"><i></i></div>
+    <button id="tatk" aria-label="Attack"></button><button id="tsp" aria-label="Special"></button><button id="tuse" aria-label="Use"></button><button id="tjump" aria-label="Jump"></button>
+  </div>
+</div>
+
+<div id="reveal" hidden><div><p>The darkness has chosen</p><h2>You are the traitor</h2><ul>
+  <li>Keep moving! Zombies cannot hurt you, and the others can't tell.</li>
+  <li>Find <b>3 dark crystals</b>. Only you see their purple light.</li>
+  <li>Then break the portal, or waste their time until 10:00.</li></ul><button id="revok">I understand</button></div></div>
+
+<div id="vote" hidden><div class="card wide"><h2>The portal is open</h2><p>One of you joined the darkness. Who gets left behind? <b id="vtime"></b></p>
+  <div id="vcards"></div><button id="vnone" class="ghostbtn">Leave nobody behind</button><div id="quick"></div>
+  <div id="vlog"></div><form id="vchat" class="row"><input id="vin" maxlength="120" autocomplete="off" placeholder="Talk it out..."><button>Send</button></form></div></div>
+
+<div id="end" hidden><div class="card wide"><h2 id="etitle"></h2><p id="ewhy"></p><div id="ewho"></div><div class="scroll"><table id="estats"></table></div><button id="again" class="big">Back to the room</button></div></div>
+
+<div id="pause" hidden><div class="card"><h2>Menu</h2><button id="resume" class="big">Keep playing</button><p id="plevel" class="note"></p>
+  <label for="sens">Look speed</label><input id="sens" type="range" min="0.3" max="2.5" step="0.1" value="1">
+  <label for="gfx">Graphics</label><select id="gfx"><option value="auto">Automatic</option><option value="high">Best looking</option><option value="mid">Balanced</option><option value="low">Fastest</option></select>
+  <p class="how desk"><b>WASD</b> move · <b>Mouse</b> look · <b>Click</b> attack · <b>Q</b> special · <b>E</b> hold to use · <b>Space</b> jump · <b>Enter</b> chat · <b>M</b> map</p>
+  <button id="quit" class="ghostbtn">Leave the match</button></div></div>
+<div id="iosguide" hidden><div class="card"><h2>Full screen on iPhone</h2><p class="note">Apple does not let any iPhone browser go full screen, so add the game to your Home Screen. It takes ten seconds, once.</p>
+  <ol><li>Open this page in <b>Safari</b>.</li><li>Tap <b>Share</b> <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M8 7l4-4 4 4M6 11H5v10h14V11h-1" fill="none" stroke="currentColor" stroke-width="2"/></svg>. If you don't see it, tap <b>•••</b> first.</li><li>Scroll down and tap <b>Add to Home Screen</b>. Leave <b>Open as Web App</b> on if it is shown.</li><li>Tap <b>Add</b>, then open <b>Last 4 of Us</b> from your Home Screen and type the room code.</li></ol>
+  <button id="iosok" class="big">Got it</button></div></div>
+<div id="film" hidden><p id="filmtext"></p><button id="skip" class="ghostbtn">Skip</button></div>
+<div id="net" hidden>Connection lost. Getting you back in...</div>
+<script src="bundle.js"></script>
+</body>
+</html>

@@ -1,0 +1,335 @@
+import '../config.js';
+import { HEROES, LEVELS as HARD } from '../config.js';
+import { buildWorld, stepBody, STEP } from '../shared/world.js';
+import { View } from './view.js';
+import { HERO_COLOR } from './models.js';
+import * as H from './hud.js';
+import * as A from './audio.js';
+const { $ } = H;
+
+const query = new URLSearchParams(location.search);
+// Many Android phones also claim to have a mouse, so what the device says is only a first guess:
+// a finger on the glass always brings up the touch controls.
+const forced = query.has('touch');
+const handheld = forced || /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && matchMedia('(pointer: coarse)').matches);
+let mobile = false;
+const setMobile = (on) => { mobile = on; document.body.classList.toggle('mobile', on); };
+setMobile(handheld);
+addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch' && !mobile) setMobile(true); else if (e.pointerType === 'mouse' && mobile && !handheld) setMobile(false); }, true);
+const iphone = /iPhone|iPod/.test(navigator.userAgent), app = !!navigator.standalone; // app: opened from an iPhone's Home Screen
+// An iPhone may close a Home Screen app in the background, so there the seat must outlive the page
+const store = (() => { try { const s = app ? localStorage : sessionStorage; s.setItem('x', '1'); return s; } catch { const m = {}; return { getItem: (k) => m[k] ?? null, setItem: (k, v) => { m[k] = v; }, removeItem: (k) => { delete m[k]; } }; } })();
+const saved = (k, d) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } };
+const save = (k, v) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } };
+// Graphics: 'auto' starts from the device and remembers if that turned out too slow
+const LEVELS = ['low', 'mid', 'high'], gfx = saved('l4gfx', 'auto');
+const auto = Math.min(handheld ? 1 : 2, Number(saved('l4level', 2)));
+const view = new View($('view'), LEVELS.includes(gfx) ? gfx : LEVELS[auto]);
+view.onSlow = () => { if (gfx === 'auto' && auto > 0) save('l4level', auto - 1); };
+
+const G = { ws: null, code: '', room: null, on: false, players: [], you: 0, world: null, snaps: [], last: null, body: null, pend: [], seq: 0, acc: 0, err: { x: 0, y: 0, z: 0 }, offset: null, shake: 0, over: false, time: 0 };
+const cam = { yaw: 0, pitch: 0.22, dist: handheld ? 6.4 : 6 };
+const keys = {}, pad = { x: 0, z: 0, attack: false, special: false, use: false, jump: false };
+let sens = Number(saved('l4sens', 1)) || 1, muted = saved('l4mute', '0') === '1';
+window.game = { get scene() { return query.get('scene') === 'figures' ? 'figures' : G.on ? 'play' : 'menu'; }, get state() { return G.last; }, G, cam, view };
+
+// ---- Connection -----------------------------------------------------------------------------------
+const send = (o) => { if (G.ws && G.ws.readyState === 1) G.ws.send(JSON.stringify(o)); };
+let retry = 0, returning = false; // returning: going back in by itself, so a room that is gone is no error
+function connect(hello) {
+  const ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
+  G.ws = ws;
+  ws.onopen = () => { retry = 0; $('net').hidden = true; send(hello); };
+  ws.onmessage = (e) => { if (G.ws === ws) handle(JSON.parse(e.data)); };
+  ws.onclose = (e) => {
+    if (G.ws !== ws) return;
+    G.ws = null;
+    if (!G.room) { if (!$('err').textContent) $('err').textContent = 'Could not reach the server. Try again.'; return; }
+    if (e.code === 4000) { goHome('This game was opened in another tab.'); return; }
+    if (retry++ > 12) { goHome('Lost the connection to the server.'); return; }
+    $('net').hidden = false;
+    setTimeout(() => { if (!G.ws && G.room) connect({ k: 'join', code: G.code, name: name(), token: store.getItem('tok' + G.code) }); }, Math.min(4000, 500 * retry));
+  };
+}
+const name = () => $('name').value.trim() || 'Hero';
+function goHome(msg = '') {
+  const ws = G.ws; G.ws = null; G.room = null; G.on = false; closeFilm(); if (ws) ws.close();
+  $('net').hidden = true; H.show('menu'); $('err').textContent = msg; if (document.pointerLockElement) document.exitPointerLock();
+}
+function handle(m) {
+  if (m.k === 's') return snapshot(m);
+  if (m.k === 'ev') { for (const e of m.e) event(...e); return; }
+  if (m.k === 'joined') { returning = false; G.code = m.code; store.setItem('tok' + m.code, m.token); store.setItem('room', m.code); history.replaceState(null, '', '?' + new URLSearchParams({ ...(query.has('touch') && { touch: 1 }), room: m.code })); }
+  if (m.k === 'room') { G.room = m; if (!m.playing) { G.on = false; closeFilm(); H.lobby(m, (c) => send({ k: 'pick', c }), (v) => send({ k: 'level', v })); H.show('lobby'); turnScreen(); if (document.pointerLockElement) document.exitPointerLock(); } }
+  if (m.k === 'start') begin(m);
+  if (m.k === 'chat') H.chatLine({ ...m, color: G.players[m.i] && HERO_COLOR[G.players[m.i].cls] });
+  if (m.k === 'err') { if (returning) { returning = false; store.removeItem('room'); goHome(); } else if (G.room) goHome(m.text); else { $('err').textContent = m.text; const w = G.ws; G.ws = null; w?.close(); } }
+}
+function begin(m) {
+  Object.assign(G, { players: m.players, you: m.you, world: buildWorld(m.seed), snaps: [], last: null, body: null, pend: [], seq: 0, offset: null, over: false, on: true, voting: false, evil: false, result: null, was: null }); closeFilm();
+  view.build(G.world, m.players, m.you);
+  H.setup(m.players, m.you); H.show('hud'); turnScreen();
+  $('plevel').textContent = 'Difficulty: ' + (HARD[m.level]?.label || 'Normal') + '. The match keeps going while this is open.';
+  if (m.result) { G.over = true; H.end(m.result, G.players, G.you); } // came back after it ended: straight to the results
+  else if (!m.turned) H.toast('Purple marks on the map are shrines. Four rune stones are hidden there.', '', 7);
+}
+
+// ---- What the server says ---------------------------------------------------------------------------
+function snapshot(s) {
+  if (!G.on) return;
+  const now = performance.now() / 1000, off = now - s.t;
+  // Track the fastest arrivals, drifting slowly, so one late packet does not jerk everybody
+  G.offset = G.offset === null ? off : off < G.offset ? off : G.offset + (off - G.offset) * 0.02;
+  G.snaps.push(s); if (G.snaps.length > 30) G.snaps.shift();
+  const first = !G.last; G.last = s;
+  const me = s.me, old = G.body && { ...G.body };
+  const b = (G.body = { x: me.x, y: me.y, z: me.z, vy: me.vy, kx: me.kx, kz: me.kz, ground: !!me.g });
+  G.pend = G.pend.filter((i) => i.seq > me.seq);
+  if (s.ph === 'play' && !me.still) for (const i of G.pend) stepBody(b, i, me.sp, G.world, s.P[G.you][5] === 'ghost'); else G.pend = [];
+  if (old) { G.err.x += old.x - b.x; G.err.y += old.y - b.y; G.err.z += old.z - b.z; if (Math.hypot(G.err.x, G.err.z) > 5) G.err = { x: 0, y: 0, z: 0 }; }
+  if (first) cam.yaw = s.P[G.you][3];
+  H.update(s, G.you, mobile, { cls: G.players[G.you].cls });
+  if (me.evil) { H.evil(me.evil, power); $('vig').style.opacity = 0.5; }
+  if (s.ph === 'rally' && !view.film && !G.over) film('rally', { at: Math.max(0, globalThis.CONFIG.rally_len.value - s.left) });
+  if (s.ph === 'vote') { if (!G.voting) openVote(); H.voteTick(s); }
+}
+const power = (p) => send({ k: 'pow', p });
+function openVote() {
+  closeFilm(); G.voting = true; $('reveal').hidden = $('pause').hidden = true; if (document.pointerLockElement) document.exitPointerLock();
+  G.pend = []; closeChat();
+  H.vote(G.players, G.you, (t) => send({ k: 'vote', t }), (t) => send({ k: 'chat', t }));
+  cam.yaw = G.last.P[G.you][3]; cam.pitch = 0.3;
+}
+function finish(r) {
+  if (G.over) return; G.over = true; if (document.pointerLockElement) document.exitPointerLock();
+  $('vote').hidden = $('reveal').hidden = $('pause').hidden = true; G.result = r;
+  const roll = () => { if (G.over && G.on && G.result === r) film(r.winner === 'heroes' ? 'won' : 'lost', { traitor: r.traitor, left: r.left, reason: r.reason }); };
+  if (r.reason === 'destroyed') { view.blast(0, 0, 14); view.burst(0, 5, 0, 0xb45cff, 80, 14, 0.5); G.shake = 1.2; A.play.blast(1); setTimeout(roll, 1500); } else setTimeout(roll, 250);
+}
+// ---- The short films -----------------------------------------------------------------------------------
+function film(kind, o) {
+  if (document.pointerLockElement) document.exitPointerLock();
+  closeChat(); $('reveal').hidden = $('pause').hidden = true;
+  const f = view.startFilm(kind, { cast: G.players, you: G.you, ...o });
+  f.onSound = (s, ...a) => A.play[s]?.(...a); f.onText = (t, evil) => { const e = $('filmtext'); e.textContent = t; e.className = evil ? 'evil' : ''; e.style.animation = 'none'; void e.offsetWidth; e.style.animation = ''; };
+  $('filmtext').textContent = ''; $('film').hidden = false; $('skip').hidden = kind === 'rally'; document.body.classList.add('film');
+}
+function closeFilm() { view.endFilm(); $('film').hidden = true; document.body.classList.remove('film'); }
+function showResult() { // the film plays on behind the results
+  const r = G.result; if (!r) return; G.result = null; $('film').hidden = true;
+  const won = H.end(r, G.players, G.you); if (r.winner !== 'heroes' || !won) A.play[won ? 'win' : 'lose']();
+}
+view.onShake = (k) => { G.shake = Math.max(G.shake, k); };
+view.onStomp = (x, z) => { const k = near(x, z); A.play.stomp(k); if (k > 0.5) G.shake = Math.max(G.shake, 0.1 * k); };
+const who = (i) => (i === G.you ? 'You' : G.players[i].name);
+const near = (x, z) => { const p = G.body; return p ? Math.max(0, 1 - Math.hypot(p.x - x, p.z - z) / 45) ** 1.5 : 0; };
+const nearHero = (i) => { const p = G.last?.P[i]; return i === G.you ? 1 : p ? near(p[0], p[2]) : 0; };
+function event(k, a, b, c, d, e, f, g) {
+  if (!G.on) return;
+  const S = A.play;
+  if (k === 'atk') { view.attack(a, b); const h = HEROES[G.players[a].cls]; if (h.attack.type === 'melee') S.swing(nearHero(a)); }
+  else if (k === 'shot') { view.shot(a, b, c, d, e, f, g); S[b === 'bolt' ? 'bolt' : b === 'pierce' ? 'pierce' : 'arrow'](near(c, d)); }
+  else if (k === 'shotend') view.shotEnd(a, b, c);
+  else if (k === 'hit') { view.hit(a); const o = view.enemies.get(a); if (o) S.hit(near(o.root.position.x, o.root.position.z)); }
+  else if (k === 'die') { view.die(a, b, c, d); S.die(near(b, c)); }
+  else if (k === 'fade') view.drop(a);
+  else if (k === 'rise') view.rise(a, c, d);
+  else if (k === 'swing') { const o = view.enemies.get(a); if (o) o.swing = 0.6; }
+  else if (k === 'blast') { view.blast(b, c, d); S.blast(near(b, c)); if (near(b, c) > 0.7) G.shake = Math.max(G.shake, 0.25); }
+  else if (k === 'cast') { view.cast(a, G.last ? (a === G.you ? cam.yaw : G.last.P[a][3]) : 0); S.charge(nearHero(a), HEROES[G.players[a].cls].special.wind); }
+  else if (k === 'loose') view.loose(a, b);
+  else if (k === 'heal') { view.heal(a, b); S.heal(nearHero(a)); }
+  else if (k === 'dash') { view.dash(a, b, c); S.dash(nearHero(a)); }
+  else if (k === 'boss') { S.roar(1); view.ring(b, c, 12, 0xbfeaff, 1.2); view.burst(b, view.floor(b, c) + 0.5, c, 0xdfe9ff, 50, 12, 0.4); G.shake = 0.7; H.toast('The Frost King has risen! Stop it before it breaks the portal!', 'evil', 7); }
+  else if (k === 'slam') { const o = view.kingDo(a, 'slam', e + 1.2, e); if (o) S.heave(near(b, c)); view.mark(b, c, d, e); }
+  else if (k === 'hurl') { view.hurl(a, b, c, d, e); S.heave(near(b, c)); }
+  else if (k === 'quake') { view.quake(a, b, c); const n = near(a, b); S.quake(n); G.shake = Math.max(G.shake, n * 0.5); if (mobile && n > 0.7) navigator.vibrate?.(60); }
+  else if (k === 'roar') { view.kingDo(a, 'roar', 1.8); S.roar(1); G.shake = 0.4; H.toast('The Frost King calls the dead!', 'bad'); }
+  else if (k === 'bossdead') { view.kingFalls(a); S.roar(0.7); S.good(); G.shake = 0.8; H.toast('The Frost King has fallen! Its power mends the portal.', 'good', 6); }
+  else if (k === 'spin') { view.spin(a); S.spin(nearHero(a)); }
+  else if (k === 'shield') S.shield(nearHero(a));
+  else if (k === 'block') { S.block(nearHero(a)); const h = view.heroes[a].root.position; view.burst(h.x, h.y + 1.5, h.z, 0x9fd0ff, 5, 4, 0.12); }
+  else if (k === 'hurt') { const h = view.heroes[a].root.position; view.burst(h.x, h.y + 1.4, h.z, 0xff5a4a, 6, 4, 0.13); if (a === G.you) { S.hurt(); G.shake = Math.max(G.shake, 0.18); G.red = 1; if (mobile) navigator.vibrate?.(35); } }
+  else if (k === 'down') { S.down(nearHero(a)); H.toast(who(a) + (a === G.you ? ' are down! Call for help.' : ' is down! Go and help.'), 'bad'); }
+  else if (k === 'ghost') H.toast(a === G.you ? 'You died. You are a ghost now, but you still get a vote.' : G.players[a].name + ' has died.', 'bad', 5);
+  else if (k === 'revived') { S.pick(); view.revived(a, b); H.toast(who(b) + ' revived ' + (a === G.you ? 'you' : G.players[a].name) + '.', 'good'); }
+  else if (k === 'found') { S.good(); H.toast(who(a) + ' found a rune stone!' + (a === G.you ? ' Take it to the portal.' : ''), 'good'); }
+  else if (k === 'empty') { S.empty(); if (a === G.you) H.toast('No rune here, but its blessing heals you.'); }
+  else if (k === 'pickup') S.pick();
+  else if (k === 'dropped') H.toast(who(a) + ' dropped a rune stone.', 'bad');
+  else if (k === 'placed') { S.good(); H.toast(who(a) + ' set rune stone ' + b + ' of 4. Mend the portal!', 'good'); view.ring(0, 0, 11, 0x74e0ff, 0.9); }
+  else if (k === 'woke') { S.good(); H.toast('Rune stone ' + a + ' has woken in one of the shrines.', 'good', 5); }
+  else if (k === 'gnaw') H.toast('The portal is under attack!', 'bad');
+  else if (k === 'dark') { S.dark(); H.toast('Something put out the lanterns!', 'evil'); }
+  else if (k === 'cursed') { S.dark(); H.toast('A rune stone was cursed and returned to a shrine!', 'evil', 5); }
+  else if (k === 'ritual') { S.ritual(); H.toast('Someone is breaking the portal! Get there and hit them!', 'evil', 6); }
+  else if (k === 'ritualstop') { if (a >= 0) { S.good(); H.toast(who(a) + ' stopped it. The portal is safe, for now.', 'good', 5); } }
+  else if (k === 'turned') { S.turned(); H.toast('One of you has joined the darkness.', 'evil', 8); G.shake = 0.5; }
+  else if (k === 'youturned') { $('reveal').hidden = false; setTimeout(() => { $('reveal').hidden = true; }, 9000); } // never stops them moving: standing still would give them away
+  else if (k === 'crystal') { S.pick(); H.toast(a >= G.last.me.evil?.need ? 'You have every crystal. Go and break the portal.' : 'Dark crystal ' + a + ' taken.', 'evil'); }
+  else if (k === 'vote') S.bell();
+  else if (k === 'voted') S.click();
+  else if (k === 'say') H.chatLine({ name: G.players[a].name, text: b, color: HERO_COLOR[G.players[a].cls] });
+  else if (k === 'end') finish(a);
+}
+
+// ---- Keyboard, mouse and touch --------------------------------------------------------------------------
+const typing = () => /INPUT/.test(document.activeElement?.tagName || '') && document.activeElement.type !== 'range';
+const busy = () => !G.on || G.over || G.voting || !!view.film || !$('pause').hidden;
+const openChat = () => { $('chat').hidden = false; $('hud').classList.add('typing'); $('chatin').focus(); if (document.pointerLockElement) document.exitPointerLock(); };
+const closeChat = () => { $('chat').hidden = true; $('hud').classList.remove('typing'); $('chatin').blur(); };
+const lock = () => { if (!mobile && !busy() && !document.pointerLockElement) { try { $('view').requestPointerLock()?.catch?.(() => {}); } catch { /* drag to look instead */ } } };
+addEventListener('keydown', (e) => {
+  if (typing()) { if (e.key === 'Escape') closeChat(); return; }
+  if (!G.on) return;
+  if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.code)) e.preventDefault();
+  if (e.repeat) return;
+  keys[e.code] = true;
+  if (busy()) return;
+  if (e.code === 'Enter') { e.preventDefault(); openChat(); }
+  if (e.code === 'KeyM') $('map').classList.toggle('large');
+  if (e.code === 'Escape') $('pause').hidden = false;
+  if (/^Digit[1-5]$/.test(e.code) && G.last?.me.evil) power(['summon', 'dark', 'curse', 'fake', 'ritual'][Number(e.code[5]) - 1]);
+});
+addEventListener('keyup', (e) => { keys[e.code] = false; });
+addEventListener('blur', () => { for (const k in keys) keys[k] = false; pad.attack = pad.special = false; });
+const look = (dx, dy, k = 0.0026) => { cam.yaw -= dx * k * sens; cam.pitch = Math.min(1.15, Math.max(-0.35, cam.pitch + dy * k * sens)); };
+{ // a mouse; phones also send made-up mouse events after a tap, which must not count
+  let drag = false;
+  $('view').addEventListener('mousedown', (e) => { if (mobile) return; A.wake(); if (busy()) return; closeChat(); if (!document.pointerLockElement) lock(); drag = true; if (e.button === 0) pad.attack = true; if (e.button === 2) pad.special = true; });
+  addEventListener('mouseup', (e) => { drag = false; if (e.button === 0) pad.attack = false; if (e.button === 2) pad.special = false; });
+  addEventListener('mousemove', (e) => { if (!mobile && !busy() && (document.pointerLockElement || drag)) look(e.movementX, e.movementY); });
+  addEventListener('contextmenu', (e) => { if (G.on) e.preventDefault(); });
+  let had = false;
+  document.addEventListener('pointerlockchange', () => { if (had && !document.pointerLockElement && !busy() && $('chat').hidden) $('pause').hidden = false; had = !!document.pointerLockElement; pad.attack = false; });
+}
+{ // fingers
+  let stick = null, eye = null, ex = 0, ey = 0;
+  const move = (t) => { const r = $('stick').getBoundingClientRect(); let x = (t.clientX - r.left - r.width / 2) / (r.width / 2), y = (t.clientY - r.top - r.height / 2) / (r.height / 2); const d = Math.hypot(x, y); if (d > 1) { x /= d; y /= d; } pad.x = d < 0.15 ? 0 : x; pad.z = d < 0.15 ? 0 : -y; $('stick').firstChild.style.transform = `translate(${x * 40}px, ${y * 40}px)`; };
+  // The stick jumps to wherever the thumb lands
+  const plant = (t) => { const s = $('stick'); s.style.transform = ''; const r = s.getBoundingClientRect(), hw = r.width / 2, x = Math.max(hw + 6, t.clientX), y = Math.min(innerHeight - hw - 6, t.clientY); s.style.transform = `translate(${x - r.left - hw}px, ${y - r.top - hw}px)`; };
+  addEventListener('touchstart', (e) => {
+    A.wake(); if (busy()) return;
+    for (const t of e.changedTouches) {
+      const b = t.target.closest?.('button, form, input');
+      if (b && b.id !== 'tatk') continue; // the attack thumb can also turn the camera
+      if (b) { if (eye === null) { eye = t.identifier; ex = t.clientX; ey = t.clientY; } continue; }
+      if (t.clientX < innerWidth * 0.42 && t.clientY > innerHeight * 0.35 && stick === null) { stick = t.identifier; plant(t); move(t); }
+      else if (eye === null) { eye = t.identifier; ex = t.clientX; ey = t.clientY; }
+    }
+  }, { passive: true });
+  addEventListener('touchmove', (e) => { for (const t of e.changedTouches) { if (t.identifier === stick) move(t); if (t.identifier === eye) { look(t.clientX - ex, t.clientY - ey, 0.0058); ex = t.clientX; ey = t.clientY; } } if (G.on && !busy() && e.cancelable) e.preventDefault(); }, { passive: false });
+  const up = (e) => { for (const t of e.changedTouches) { if (t.identifier === stick) { stick = null; pad.x = pad.z = 0; $('stick').firstChild.style.transform = $('stick').style.transform = ''; } if (t.identifier === eye) eye = null; } };
+  addEventListener('touchend', (e) => { up(e); if (G.on) goFull(); }); addEventListener('touchcancel', up);
+  for (const [id, k, ic] of [['tatk', 'attack', 'sword'], ['tsp', 'special', null], ['tuse', 'use', 'hand'], ['tjump', 'jump', 'jump']]) {
+    const b = $(id); if (ic) b.append(H.icon(ic));
+    const set = (on) => (e) => { e.preventDefault(); pad[k] = on; b.classList.toggle('held', on); };
+    b.addEventListener('pointerdown', set(true)); for (const n of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(n, set(false));
+  }
+}
+function input() {
+  const off = busy() || typing(), on = (...c) => !off && c.some((k) => keys[k]);
+  const mx = off ? 0 : pad.x + (on('KeyD') ? 1 : 0) - (on('KeyA') ? 1 : 0), mz = off ? 0 : pad.z + (on('KeyW', 'ArrowUp') ? 1 : 0) - (on('KeyS', 'ArrowDown') ? 1 : 0);
+  const jump = on('Space') || (!off && pad.jump);
+  return { mx: Math.max(-1, Math.min(1, mx)), mz: Math.max(-1, Math.min(1, mz)), yaw: cam.yaw, jump, b: (jump ? 1 : 0) | (on('KeyF') || (!off && pad.attack) ? 2 : 0) | (on('KeyQ') || (!off && pad.special) ? 4 : 0) | (on('KeyE') || (!off && pad.use) ? 8 : 0) };
+}
+
+// ---- Full screen on phones ---------------------------------------------------------------------------------
+const root = document.documentElement, askFull = !iphone && (document.fullscreenEnabled || document.webkitFullscreenEnabled) ? root.requestFullscreen || root.webkitRequestFullscreen : null;
+const isFull = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+let wantFull = true; // until the player turns it off with the button
+function turnScreen() { // sideways while playing, free in the menus
+  try { if (mobile && isFull()) { if (G.on) screen.orientation?.lock?.('landscape')?.catch?.(() => {}); else screen.orientation?.unlock?.(); } } catch { /* not on this device */ }
+}
+function goFull() { // browsers only allow this straight after a tap
+  if (!mobile || !wantFull || !askFull || isFull()) return;
+  try { Promise.resolve(askFull.call(root, { navigationUI: 'hide' })).then(turnScreen, () => {}); } catch { /* stays in the page */ }
+}
+for (const n of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(n, () => { document.body.classList.toggle('full', isFull()); view.resize(); });
+
+// ---- The loop ----------------------------------------------------------------------------------------------
+const mix = (a, b, t) => a + (b - a) * t, spin = (a, b, t) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * t;
+let prev = performance.now();
+function loop(now) {
+  requestAnimationFrame(loop);
+  const dt = Math.min(0.1, (now - prev) / 1000); prev = now; G.time += dt;
+  if (!G.on || !G.last || !G.body) return;
+  const s = G.last;
+  if (keys.ArrowLeft && !busy()) cam.yaw += dt * 2.2; if (keys.ArrowRight && !busy()) cam.yaw -= dt * 2.2;
+  G.acc = Math.min(0.2, G.acc + dt);
+  while (G.acc >= STEP) {
+    G.acc -= STEP;
+    if (s.ph !== 'play') continue;
+    const i = input(); i.seq = ++G.seq;
+    send({ k: 'in', s: i.seq, x: +i.mx.toFixed(2), z: +i.mz.toFixed(2), w: +i.yaw.toFixed(3), b: i.b });
+    i.mx = +i.mx.toFixed(2); i.mz = +i.mz.toFixed(2); i.yaw = +i.yaw.toFixed(3);
+    G.pend.push(i); if (G.pend.length > 60) G.pend.shift();
+    G.was = { ...G.body };
+    if (!s.me.still) stepBody(G.body, i, s.me.sp, G.world, s.P[G.you][5] === 'ghost');
+  }
+  const fade = Math.exp(-10 * dt); G.err.x *= fade; G.err.y *= fade; G.err.z *= fade;
+
+  // Everyone else is drawn a moment in the past, between two known positions
+  const t = now / 1000 - G.offset - 0.11;
+  let a = G.snaps[0], b = a;
+  for (const q of G.snaps) { if (q.t <= t) a = q; if (q.t > t) { b = q; break; } b = q; }
+  const k = b.t > a.t ? Math.min(1, Math.max(0, (t - a.t) / (b.t - a.t))) : 1;
+  const players = b.P.map((p, i) => {
+    const o = a.P[i], jumpy = Math.hypot(p[0] - o[0], p[2] - o[2]) > 6 ? 1 : k, live = s.P[i];
+    return { x: mix(o[0], p[0], jumpy), y: mix(o[1], p[1], jumpy), z: mix(o[2], p[2], jumpy), yaw: spin(o[3], p[3], jumpy), st: live[5], carry: live[6], act: live[7], shield: live[8], light: live[9], ritual: live[11] > 0 ? 1 : 0, hide: live[12], cls: G.players[i].cls };
+  });
+  const me = players[G.you], u = s.ph === 'play' ? G.acc / STEP : 1, w = G.was || G.body;
+  const lead = s.ph === 'play' && !s.me.still ? u : 1;
+  me.x = mix(w.x, G.body.x, lead) + G.err.x; me.y = mix(w.y, G.body.y, lead) + G.err.y; me.z = mix(w.z, G.body.z, lead) + G.err.z;
+  if (Math.hypot(w.x - G.body.x, w.z - G.body.z) > 3) { me.x = G.body.x; me.y = G.body.y; me.z = G.body.z; }
+  me.yaw = s.ph === 'play' && !s.me.still ? cam.yaw : s.P[G.you][3];
+  const before = new Map(a.E.map((e) => [e[0], e]));
+  const enemies = b.E.map((e) => { const o = before.get(e[0]) || e; return { id: e[0], k: e[1], x: mix(o[2], e[2], k), z: mix(o[3], e[3], k), yaw: spin(o[4], e[4], k) }; });
+  G.shake = Math.max(0, G.shake - dt * 0.9);
+  G.red = Math.max(0, (G.red || 0) - dt * 2.2);
+  if (view.film?.kind !== 'rally' && view.film?.t >= view.film?.len) showResult();
+  if (!s.me.evil) $('vig').style.opacity = Math.max(G.red * 0.6, s.P[G.you][5] === 'down' ? 0.7 : 0);
+  view.frame({ dt, time: G.time, cam, players, enemies, runes: s.runes, repair: s.rep, ready: s.runes >= 4 && s.rep >= globalThis.CONFIG.portal_need.value, dark: s.dark, shrines: s.S, loose: s.L, crystals: s.me.evil?.cr, ritual: s.P.some((p) => p[11] > 0), phase: s.ph, shake: G.shake });
+  if ((G.mapT = (G.mapT || 0) - dt) <= 0) { G.mapT = 0.08; H.drawMap(s, G.world, G.you, { x: me.x, z: me.z, yaw: cam.yaw, players: G.players }); }
+}
+
+// ---- Buttons --------------------------------------------------------------------------------------------------
+$('name').value = saved('l4name', '');
+$('code').value = (query.get('room') || '').slice(0, 4).toUpperCase();
+const go = (hello) => { A.wake(); $('err').textContent = ''; save('l4name', $('name').value.trim()); if (G.ws) { const w = G.ws; G.ws = null; w.close(); } connect(hello); };
+$('create').onclick = () => { goFull(); go({ k: 'create', name: name() }); };
+$('joinform').onsubmit = (e) => { e.preventDefault(); const c = $('code').value.trim().toUpperCase(); if (c.length !== 4) { $('err').textContent = 'A room code has 4 letters.'; return; } goFull(); go({ k: 'join', code: c, name: name(), token: store.getItem('tok' + c) }); };
+$('start').onclick = () => { goFull(); send({ k: 'start' }); };
+$('leave').onclick = $('quit').onclick = () => { send({ k: 'leave' }); store.removeItem('tok' + G.code); goHome(); };
+$('copy').onclick = async () => {
+  const url = H.inviteBase(G.room) + '/?room=' + G.code;
+  try { await navigator.clipboard.writeText(url); $('copy').textContent = 'Copied'; }
+  catch { $('lnote').textContent = 'Invite link: ' + url; }
+  setTimeout(() => { $('copy').textContent = 'Copy invite link'; }, 1600);
+};
+$('skip').onclick = () => view.film?.skip();
+$('again').onclick = () => send({ k: 'again' });
+$('revok').onclick = () => { $('reveal').hidden = true; lock(); };
+$('resume').onclick = () => { $('pause').hidden = true; lock(); };
+$('sens').value = sens; $('sens').oninput = () => { sens = Number($('sens').value); save('l4sens', sens); };
+$('chat').onsubmit = (e) => { e.preventDefault(); const t = $('chatin').value.trim(); if (t) send({ k: 'chat', t }); $('chatin').value = ''; closeChat(); lock(); };
+$('vchat').onsubmit = (e) => { e.preventDefault(); const t = $('vin').value.trim(); if (t) send({ k: 'chat', t }); $('vin').value = ''; };
+$('bchat').append(H.icon('chat')); $('bchat').onclick = () => ($('chat').hidden ? openChat() : closeChat());
+const drawMute = () => $('bmute').replaceChildren(H.icon(muted ? 'mute' : 'sound'));
+$('bmute').onclick = () => { muted = !muted; save('l4mute', muted ? '1' : '0'); A.mute(muted); drawMute(); };
+A.mute(muted); drawMute();
+$('bfull').append(H.icon('full')); $('bfull').hidden = !askFull && (!iphone || app);
+$('bfull').onclick = () => { if (!askFull) { $('iosguide').hidden = false; return; } wantFull = !isFull(); if (wantFull) { if (mobile) goFull(); else askFull.call(root); } else (document.exitFullscreen || document.webkitExitFullscreen).call(document); };
+$('ios').hidden = !iphone || app; $('ios').onclick = () => { $('iosguide').hidden = false; }; $('iosok').onclick = () => { $('iosguide').hidden = true; };
+for (const n of ['gesturestart', 'gesturechange']) document.addEventListener(n, (e) => e.preventDefault()); // iPhones ignore the no-zoom setting
+$('gfx').value = LEVELS.includes(gfx) ? gfx : 'auto';
+$('gfx').onchange = () => { save('l4gfx', $('gfx').value); save('l4level', 2); location.reload(); }; // a reload goes straight back into the match
+$('bmenu').append(H.icon('menu')); $('bmenu').onclick = () => { $('pause').hidden = false; };
+
+if (query.get('scene') === 'figures') { $('menu').hidden = true; view.figures(); addEventListener('resize', () => view.figures()); }
+else {
+  requestAnimationFrame(loop);
+  const c = store.getItem('room'); // a refresh in the middle of a game goes straight back in
+  if (c && (app || c === query.get('room')) && store.getItem('tok' + c)) { returning = true; G.code = c; go({ k: 'join', code: c, name: name(), token: store.getItem('tok' + c) }); }
+}
+

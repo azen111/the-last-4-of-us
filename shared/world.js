@@ -1,0 +1,130 @@
+// The island. Built the same way from the same seed on the server and in every browser.
+export const WALK_R = 104;
+export const STEP = 1 / 30;
+export const PLAZA_R = 15;
+
+export function rng(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+const smooth = (a, b, x) => {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+export function height(x, z) {
+  const d = Math.hypot(x, z);
+  const n = Math.sin(x * 0.055 + 1.3) * Math.cos(z * 0.048 - 0.7) + 0.55 * Math.sin(x * 0.1 + z * 0.085) + 0.35 * Math.cos(z * 0.13 - x * 0.04);
+  const hills = (n + 1.9) * 1.5 * smooth(16, 40, d) * (1 - smooth(84, 104, d));
+  return 1.4 + hills - 4.4 * smooth(100, 122, d);
+}
+
+export function buildWorld(seed) {
+  const r = rng(seed);
+  const colliders = [];
+  const shrines = [];
+  for (let i = 0; i < 10; i++) {
+    const inner = i < 5;
+    const a = ((i % 5) / 5) * Math.PI * 2 + (inner ? 0 : Math.PI / 5) + (r() - 0.5) * 0.45;
+    const d = inner ? 44 + r() * 8 : 76 + r() * 12;
+    const x = Math.cos(a) * d, z = Math.sin(a) * d;
+    shrines.push({ x, z, yaw: Math.atan2(x, z) });
+    colliders.push({ x, z, r: 1.3 });
+  }
+  const lanterns = [];
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2 + Math.PI / 6;
+    lanterns.push({ x: Math.cos(a) * 14, z: Math.sin(a) * 14 });
+  }
+  for (const s of shrines) {
+    const a = r() * Math.PI * 2;
+    lanterns.push({ x: s.x + Math.cos(a) * 4.5, z: s.z + Math.sin(a) * 4.5 });
+  }
+  for (const l of lanterns) colliders.push({ x: l.x, z: l.z, r: 0.35 });
+  // The portal's two stone feet
+  colliders.push({ x: -4.2, z: 0, r: 1.2 }, { x: 4.2, z: 0, r: 1.2 });
+
+  const props = [];
+  const free = (x, z, gap) => {
+    if (Math.hypot(x, z) < PLAZA_R + 5) return false;
+    for (const s of shrines) if (Math.hypot(x - s.x, z - s.z) < 7.5) return false;
+    for (const p of props) if (Math.hypot(x - p.x, z - p.z) < gap + p.r) return false;
+    return true;
+  };
+  const scatter = (kind, count, gap, rad) => {
+    for (let i = 0, tries = 0; i < count && tries < count * 20; tries++) {
+      const a = r() * Math.PI * 2, d = Math.sqrt(r()) * (WALK_R - 5);
+      const x = Math.cos(a) * d, z = Math.sin(a) * d;
+      if (!free(x, z, gap)) continue;
+      const s = 0.8 + r() * 0.7;
+      props.push({ kind, x, z, s, yaw: r() * Math.PI * 2, r: rad * s });
+      i++;
+    }
+  };
+  scatter('ruin', 22, 6, 0.9);
+  scatter('rock', 42, 4, 1.0);
+  scatter('pine', 130, 3.2, 0.5);
+  scatter('dead', 60, 3.2, 0.42);
+  scatter('grave', 40, 2.5, 0.45);
+  for (const p of props) colliders.push({ x: p.x, z: p.z, r: p.r });
+
+  // Grid so a collision check looks at a few neighbours only
+  const CELL = 8, grid = new Map();
+  const key = (cx, cz) => cx * 1000 + cz;
+  for (const c of colliders) {
+    for (let cx = Math.floor((c.x - c.r - 1) / CELL); cx <= Math.floor((c.x + c.r + 1) / CELL); cx++)
+      for (let cz = Math.floor((c.z - c.r - 1) / CELL); cz <= Math.floor((c.z + c.r + 1) / CELL); cz++) {
+        const k = key(cx, cz);
+        if (!grid.has(k)) grid.set(k, []);
+        grid.get(k).push(c);
+      }
+  }
+  const near = (x, z) => grid.get(key(Math.floor(x / CELL), Math.floor(z / CELL))) || [];
+  return { seed, shrines, lanterns, props, colliders, near };
+}
+
+// Pushes a round body out of anything solid and keeps it on the island.
+export function collide(o, rad, world) {
+  for (const c of world.near(o.x, o.z)) {
+    const dx = o.x - c.x, dz = o.z - c.z, m = c.r + rad, d2 = dx * dx + dz * dz;
+    if (d2 < m * m) {
+      const d = Math.sqrt(d2) || 0.001;
+      o.x = c.x + (dx / d) * m;
+      o.z = c.z + (dz / d) * m;
+    }
+  }
+  const d = Math.hypot(o.x, o.z);
+  if (d > WALK_R) { o.x *= WALK_R / d; o.z *= WALK_R / d; }
+}
+export const blocked = (x, z, world) => world.near(x, z).some((c) => c.r > 0.4 && (x - c.x) ** 2 + (z - c.z) ** 2 < c.r * c.r);
+
+// One movement step. The browser runs this ahead of the server for the player's own hero, so
+// both must run exactly the same code. yaw 0 looks toward -z.
+export function stepBody(p, inp, speed, world, ghost) {
+  let mx = inp.mx, mz = inp.mz;
+  const len = Math.hypot(mx, mz);
+  if (len > 1) { mx /= len; mz /= len; }
+  const s = Math.sin(inp.yaw), c = Math.cos(inp.yaw);
+  const vx = (mx * c - mz * s) * speed + p.kx;
+  const vz = (-mx * s - mz * c) * speed + p.kz;
+  p.x += vx * STEP;
+  p.z += vz * STEP;
+  p.kx *= 0.82; p.kz *= 0.82;
+  if (Math.abs(p.kx) + Math.abs(p.kz) < 0.05) p.kx = p.kz = 0;
+  if (ghost) {
+    const d = Math.hypot(p.x, p.z);
+    if (d > WALK_R) { p.x *= WALK_R / d; p.z *= WALK_R / d; }
+  } else collide(p, 0.5, world);
+  const g = height(p.x, p.z);
+  if (inp.jump && p.ground && !ghost) { p.vy = 8.4; p.ground = false; }
+  if (p.ground) p.y = g;
+  else {
+    p.vy -= 24 * STEP;
+    p.y += p.vy * STEP;
+    if (p.y <= g) { p.y = g; p.vy = 0; p.ground = true; }
+  }
+}

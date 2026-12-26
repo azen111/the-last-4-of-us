@@ -1,0 +1,658 @@
+// One match. Pure rules on a fixed 30 Hz step: no network, no timers, no clock. index.js runs it
+// for real players; the tests run it as fast as the computer can.
+import { HEROES, ENEMIES, LEVELS, tune } from '../config.js';
+import { STEP, WALK_R, buildWorld, stepBody, collide, blocked, height } from '../shared/world.js';
+import { botThink, botVote } from './bots.js';
+
+const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+const angDiff = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
+const yawTo = (a, b) => Math.atan2(-(b.x - a.x), -(b.z - a.z));
+const r2 = (n) => Math.round(n * 100) / 100;
+export const B = { JUMP: 1, ATTACK: 2, SPECIAL: 4, INTERACT: 8 };
+
+export class Match {
+  constructor({ seed, players, rand = Math.random, level = 'normal' }) {
+    this.level = Object.hasOwn(LEVELS, level) ? level : 'normal';
+    this.lv = LEVELS[this.level];
+    this.rand = rand;
+    this.seed = seed;
+    this.world = buildWorld(seed);
+    this.t = 0;
+    this.phase = 'play';
+    this.events = []; // { to?: player index, e: [...] }
+    this.traitor = -1;
+    this.runes = 0;
+    this.repair = 0;
+    this.darkUntil = 0;
+    this.nextId = 1;
+    this.enemies = [];
+    this.shots = [];
+    this.loose = []; // rune stones lying on the ground
+    this.spawnCd = 3;
+    this.crystals = [];
+    this.result = null;
+    this.votes = [null, null, null, null];
+    this.boss = null; this.bossCame = false;
+    this.portalAlertAt = -99;
+    this.shrines = this.world.shrines.map((s) => ({ x: s.x, z: s.z, open: false, prog: 0, rune: false }));
+    for (const i of this.pick(this.shrines.length, 2)) this.shrines[i].rune = true;
+    this.woken = 2;
+    this.players = players.map((p, i) => {
+      const a = (i / players.length) * Math.PI * 2 + 0.6;
+      const x = Math.cos(a) * 10.5, z = Math.sin(a) * 10.5, h = HEROES[p.cls];
+      return {
+        i, name: p.name, cls: p.cls, bot: !!p.bot, h,
+        x, z, y: height(x, z), vy: 0, kx: 0, kz: 0, ground: true, yaw: Math.atan2(-x, -z), seq: 0,
+        inp: { mx: 0, mz: 0, yaw: 0, b: 0 }, budget: 6,
+        hp: h.hp, max: h.hp, st: 'up', bleed: 0, rev: 0, hurtAt: -99,
+        atkCd: 0, spCd: 0, cast: 0, shield: 0, light: 0, hide: 0, rise: 0, carry: false, act: null, prog: 0, actKey: '',
+        fake: h.hp, faking: false, crystals: 0, ritual: -1, cd: { summon: 0, dark: 0, curse: 0, fake: 0 }, curses: 0,
+        stat: { kills: 0, runes: 0, revives: 0, mend: 0, down: 0 }, ai: {}, sus: [0, 0, 0, 0],
+      };
+    });
+  }
+
+  pick(n, k) {
+    const a = [...Array(n).keys()];
+    for (let i = n - 1; i > 0; i--) { const j = Math.floor(this.rand() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+    return a.slice(0, k);
+  }
+  emit(...e) { this.events.push({ e }); }
+  tell(to, ...e) { this.events.push({ to, e }); }
+  isTraitor(p) { return p.i === this.traitor; }
+  get dark() { return this.t < this.darkUntil; }
+  // What everybody else may believe about a hero. The traitor's real health never leaves here.
+  shownHp(p) { return p.st === 'up' && !p.faking ? Math.max(1, Math.round(this.isTraitor(p) ? p.fake : p.hp)) : 0; }
+  shownSt(p) { return p.faking ? 'down' : p.st; }
+
+  // ---- Input -------------------------------------------------------------------------------
+  input(i, m) {
+    const p = this.players[i];
+    p.seq = m.seq;
+    p.inp = m;
+    if (this.phase !== 'play' || p.budget < 1) return; // budget stops a sped-up browser
+    p.budget -= 1;
+    p.yaw = m.yaw;
+    if (p.st === 'down' || p.faking || p.rise > 0) return;
+    if (p.ritual >= 0 && (m.mx || m.mz)) this.stopRitual(p);
+    stepBody(p, { mx: m.mx, mz: m.mz, yaw: m.yaw, jump: !!(m.b & B.JUMP) }, this.speedOf(p), this.world, p.st === 'ghost');
+  }
+  speedOf(p) {
+    if (p.st === 'ghost') return 9;
+    return p.h.speed * (p.carry ? tune.carry_slow : 1) * (p.shield > 0 ? 0.6 : 1);
+  }
+
+  // ---- The step ------------------------------------------------------------------------------
+  tick() {
+    this.t += STEP;
+    if (this.phase === 'play') this.tickPlay();
+    else if (this.phase === 'rally') { if (this.t >= this.rallyEnds) this.openVote(); }
+    else if (this.phase === 'vote') this.tickVote();
+  }
+
+  // Runes 3 and 4 wake part way through, so there is always a reason to leave the portal.
+  wakeRunes() {
+    if (this.woken >= 4 || this.t < (this.woken === 2 ? tune.rune3_at : tune.rune4_at)) return;
+    const free = this.shrines.filter((s) => !s.rune && !s.prog), far = free.filter((s) => Math.hypot(s.x, s.z) > 60);
+    const pool = this.woken === 3 && far.length ? far : free.length ? free : this.shrines;
+    const s = pool[Math.floor(this.rand() * pool.length)];
+    s.open = false; s.prog = 0; s.rune = true;
+    this.woken++;
+    this.emit('woke', this.woken);
+  }
+
+  tickPlay() {
+    this.wakeRunes();
+    if (this.traitor < 0 && this.t >= tune.traitor_at) this.turnTraitor();
+    if (!this.bossCame && this.t >= tune.match_len - tune.boss_left) this.wakeBoss();
+    for (const p of this.players) {
+      p.budget = Math.min(10, p.budget + 1);
+      if (p.bot && p.st !== 'ghost') this.input(p.i, { seq: 0, ...botThink(this, p) });
+    }
+    for (const p of this.players) this.tickPlayer(p);
+    this.tickEnemies();
+    this.tickShots();
+    this.spawn();
+    this.checkEnd();
+  }
+
+  turnTraitor() {
+    const alive = this.players.filter((p) => p.st === 'up');
+    const pool = alive.length ? alive : this.players.filter((p) => p.st === 'down');
+    if (!pool.length) return;
+    const p = pool[Math.floor(this.rand() * pool.length)];
+    this.traitor = p.i;
+    p.fake = p.st === 'up' ? p.hp : p.max * 0.5;
+    p.hp = p.max;
+    for (const k of ['summon', 'dark', 'curse', 'fake']) p.cd[k] = k === 'fake' ? 0 : 12;
+    if (p.st === 'down') { p.st = 'up'; p.faking = true; } // was really down: nobody sees a change
+    // Hidden far apart and away from the portal; only the traitor is ever told where.
+    for (let i = 0; i < tune.crystals; i++) {
+      const a = ((i + this.rand() * 0.6) / tune.crystals) * Math.PI * 2 + this.t, d = 38 + this.rand() * 48;
+      const c = { x: Math.cos(a) * d, z: Math.sin(a) * d, got: false };
+      collide(c, 1, this.world);
+      this.crystals.push(c);
+    }
+    this.emit('turned');
+    this.tell(p.i, 'youturned');
+  }
+
+  tickPlayer(p) {
+    const dt = STEP;
+    p.atkCd -= dt; p.spCd -= dt; p.shield = Math.max(0, p.shield - dt); p.light = Math.max(0, p.light - dt);
+    p.hide = Math.max(0, p.hide - dt); p.rise = Math.max(0, p.rise - dt);
+    for (const k in p.cd) p.cd[k] = Math.max(0, p.cd[k] - dt);
+    if (this.shownSt(p) === 'down') {
+      p.act = null;
+      if (!p.beingRevived) p.rev = Math.max(0, p.rev - dt * 0.5);
+      p.beingRevived = false;
+      p.bleed -= dt;
+      if (p.bleed <= 0) {
+        if (p.faking) this.riseFake(p, 0.3); // the act runs out just before it would give them away
+        else { p.st = 'ghost'; this.emit('ghost', p.i); }
+      }
+      return;
+    }
+    if (p.st !== 'up') { p.act = null; return; }
+    if (this.t - p.hurtAt > tune.regen_delay) {
+      const heal = tune.regen_rate * this.lv.regen * dt;
+      p.hp = Math.min(p.max, p.hp + heal);
+      p.fake = Math.min(p.max, p.fake + heal);
+    }
+    if (p.ritual >= 0) {
+      p.ritual += dt;
+      if (Math.hypot(p.x, p.z) > 9) this.stopRitual(p);
+      else if (p.ritual >= tune.ritual_time) return this.finish('darkness', 'destroyed');
+      else return;
+    }
+    if (p.rise > 0) { p.act = null; return; }
+    if (p.cast > 0 && (p.cast -= dt) <= 0) { p.cast = 0; this.special(p); }
+    const b = p.inp.b;
+    if (b & B.INTERACT) this.interact(p); else { p.act = null; p.prog = 0; p.actKey = ''; }
+    if (p.act) return;
+    if (p.cast > 0) return;
+    if ((b & B.SPECIAL) && p.spCd <= 0) { p.spCd = p.h.special.cd; p.cast = p.h.special.wind; this.emit('cast', p.i); return; }
+    if ((b & B.ATTACK) && p.atkCd <= 0 && p.shield <= 0) this.attack(p);
+  }
+
+  // ---- Using things ----------------------------------------------------------------------------
+  // The one thing E would do here, so the button's label and the action never disagree.
+  context(p) {
+    if (p.st !== 'up' || p.faking || p.ritual >= 0 || p.rise > 0) return null;
+    for (const q of this.players) if (q !== p && this.shownSt(q) === 'down' && dist(p, q) < 2.8) return { k: 'revive', o: q, time: tune.revive_time, key: 'r' + q.i };
+    if (this.isTraitor(p)) for (const c of this.crystals) if (!c.got && dist(p, c) < 2.8) return { k: 'crystal', o: c, time: tune.crystal_time, key: 'c' + c.x };
+    if (Math.hypot(p.x, p.z) < 7.5) {
+      if (p.carry) return { k: 'place', time: tune.place_time, key: 'p' };
+      if (this.repair < this.runes * 25) return { k: 'mend', time: 0, key: 'm' };
+    }
+    if (!p.carry) for (const l of this.loose) if (dist(p, l) < 2.6) return { k: 'rune', o: l, time: 0.5, key: 'l' + l.id };
+    for (const s of this.shrines) if (!s.open && dist(p, s) < 4) return { k: 'search', o: s, time: tune.search_time, key: 's' + s.x };
+    return null;
+  }
+  interact(p) {
+    const c = this.context(p);
+    if (!c) { p.act = null; p.prog = 0; p.actKey = ''; return; }
+    if (p.actKey !== c.key) { p.prog = 0; p.actKey = c.key; }
+    p.act = c.k;
+    if (c.k === 'mend') {
+      const add = Math.min(tune.mend_rate * this.lv.mend * STEP, this.runes * 25 - this.repair);
+      this.repair += add; p.stat.mend += add;
+      return;
+    }
+    if (c.k === 'search') { // shared, so two heroes search twice as fast
+      c.o.prog += STEP; p.prog = c.o.prog / c.time;
+      if (c.o.prog >= c.time) this.openShrine(p, c.o);
+      return;
+    }
+    if (c.k === 'revive') {
+      c.o.rev += STEP; c.o.beingRevived = true; p.prog = c.o.rev / c.time;
+      if (c.o.rev >= c.time) this.revive(c.o, p);
+      return;
+    }
+    p.prog += STEP / c.time;
+    if (p.prog < 1) return;
+    p.prog = 0; p.actKey = '';
+    if (c.k === 'crystal') { c.o.got = true; p.crystals++; this.tell(p.i, 'crystal', p.crystals); }
+    if (c.k === 'rune') { p.carry = true; this.loose.splice(this.loose.indexOf(c.o), 1); this.emit('pickup', p.i); }
+    if (c.k === 'place') { p.carry = false; this.runes++; p.stat.runes++; this.emit('placed', p.i, this.runes); }
+  }
+  revive(q, by) {
+    by.stat.revives++;
+    if (q.faking) this.riseFake(q, 0.5);
+    else { q.st = 'up'; q.hp = q.max * 0.5; q.rev = 0; q.hurtAt = this.t; q.rise = tune.rise_time; }
+    q.revivedAt = this.t;
+    this.emit('revived', q.i, by.i);
+  }
+  openShrine(p, s) {
+    s.open = true;
+    if (s.rune) {
+      s.rune = false;
+      if (p.carry) this.drop(s.x + 2.2, s.z); else p.carry = true;
+      this.emit('found', p.i);
+    } else {
+      for (const q of this.players) if (q.st === 'up' && dist(q, s) < 9) {
+        q.hp = Math.min(q.max, q.hp + q.max * tune.shrine_heal);
+        q.fake = Math.min(q.max, q.fake + q.max * tune.shrine_heal);
+      }
+      this.emit('empty', p.i);
+    }
+    this.raise(s.x, s.z, this.lv.dig, 7); // what was buried there wakes up
+  }
+  drop(x, z) { const l = { id: this.nextId++, x, z }; collide(l, 0.6, this.world); this.loose.push(l); }
+
+  // ---- Fighting ----------------------------------------------------------------------------------
+  aim(p, range, cone) { // forgiving aim, so a thumb on glass can fight too
+    let best = null, score = cone;
+    for (const e of this.enemies) {
+      const d = dist(p, e); if (d > range) continue;
+      const a = Math.abs(angDiff(yawTo(p, e), p.yaw)) + (d / range) * 0.12;
+      if (a < score) { score = a; best = e; }
+    }
+    return best ? yawTo(p, best) : p.yaw;
+  }
+  attack(p) {
+    const a = p.h.attack;
+    p.atkCd = a.cd;
+    if (a.type === 'melee') {
+      const yaw = this.aim(p, a.reach + 1.5, 1);
+      this.emit('atk', p.i, r2(yaw));
+      for (const e of [...this.enemies]) {
+        if (dist(p, e) < a.reach + ENEMIES[e.k].r && Math.abs(angDiff(yawTo(p, e), yaw)) < a.arc) this.hitEnemy(p, e, a.dmg, a.push);
+      }
+      this.shove(p, (q) => dist(p, q) < a.reach + 0.6 && Math.abs(angDiff(yawTo(p, q), yaw)) < a.arc);
+    } else {
+      const yaw = this.aim(p, a.range, 0.26);
+      this.emit('atk', p.i, r2(yaw));
+      this.shoot(p, yaw, a, a.kind, false);
+    }
+  }
+  special(p) {
+    const s = p.h.special;
+    if (p.cls === 'knight') { p.shield = s.len; this.emit('shield', p.i, s.len); }
+    if (p.cls === 'warrior') {
+      this.emit('spin', p.i);
+      for (const e of [...this.enemies]) if (dist(p, e) < s.radius + (e.k === 'boss' ? ENEMIES.boss.r : 0)) this.hitEnemy(p, e, s.dmg, s.push);
+      this.shove(p, (q) => dist(p, q) < s.radius);
+    }
+    if (p.cls === 'archer') {
+      const yaw = this.aim(p, s.range, 0.2);
+      this.emit('loose', p.i, r2(yaw));
+      this.shoot(p, yaw, s, 'pierce', true);
+    }
+    if (p.cls === 'healer') {
+      this.emit('heal', p.i, s.radius);
+      for (const e of [...this.enemies]) if (dist(p, e) < s.radius) this.hitEnemy(p, e, s.dmg, 5);
+      for (const q of this.players) {
+        if (dist(p, q) > s.radius) continue;
+        if (this.shownSt(q) === 'up') { q.hp = Math.min(q.max, q.hp + s.heal); q.fake = Math.min(q.max, q.fake + s.heal); }
+        else if (this.shownSt(q) === 'down') { q.rev += tune.revive_time * 0.6; if (q.rev >= tune.revive_time) this.revive(q, p); }
+      }
+      this.shove(p, (q) => dist(p, q) < s.radius);
+    }
+    if (p.cls === 'assassin') { // the push carries them `len` metres, and the browser runs the same push
+      const dx = -Math.sin(p.yaw), dz = -Math.cos(p.yaw);
+      const inside = (e, wide) => { const a = (e.x - p.x) * dx + (e.z - p.z) * dz, b = Math.abs((e.x - p.x) * dz - (e.z - p.z) * dx); return a > -1 && a < s.len + 1.5 && b < wide; };
+      this.emit('dash', p.i, r2(p.yaw), s.len);
+      for (const e of [...this.enemies]) if (inside(e, s.width + ENEMIES[e.k].r - 0.5)) this.hitEnemy(p, e, s.dmg, 2);
+      this.shove(p, (q) => inside(q, s.width));
+      p.kx = (dx * s.len * 0.18) / STEP; p.kz = (dz * s.len * 0.18) / STEP;
+      p.hide = s.hide;
+    }
+    if (p.cls === 'wizard') {
+      const yaw = this.aim(p, s.throw + 6, 0.4);
+      let d = s.throw;
+      for (const e of this.enemies) if (dist(p, e) < s.throw + 4 && Math.abs(angDiff(yawTo(p, e), yaw)) < 0.1) { d = dist(p, e); break; }
+      const o = { x: p.x - Math.sin(yaw) * d, z: p.z - Math.cos(yaw) * d };
+      p.light = s.lightLen;
+      this.emit('blast', p.i, r2(o.x), r2(o.z), s.radius);
+      for (const e of [...this.enemies]) if (dist(o, e) < s.radius + (e.k === 'boss' ? 1 : 0)) this.hitEnemy(p, e, s.dmg, 6);
+      this.shove(p, (q) => dist(o, q) < s.radius);
+    }
+  }
+  // Heroes cannot hurt each other. A hit only breaks a ritual at the portal.
+  shove(p, inside) {
+    for (const q of this.players) if (q !== p && q.ritual >= 0 && inside(q)) this.stopRitual(q, p);
+  }
+  shoot(p, yaw, a, kind, pierce) {
+    const s = { id: this.nextId++, x: p.x - Math.sin(yaw) * 0.6, z: p.z - Math.cos(yaw) * 0.6, vx: -Math.sin(yaw) * a.speed, vz: -Math.cos(yaw) * a.speed, left: a.range / a.speed, p, dmg: a.dmg, splash: a.splash || 0, pierce, hit: new Set() };
+    this.shots.push(s);
+    this.emit('shot', s.id, kind, r2(s.x), r2(s.z), r2(s.vx), r2(s.vz), r2(s.left));
+  }
+  tickShots() {
+    for (const s of [...this.shots]) {
+      let gone = false;
+      for (let k = 0; k < 3 && !gone; k++) { // three small moves a step, so fast arrows miss nothing
+        s.x += (s.vx * STEP) / 3; s.z += (s.vz * STEP) / 3;
+        if (blocked(s.x, s.z, this.world)) gone = true;
+        for (const e of this.enemies) {
+          if (s.hit.has(e.id) || dist(s, e) > ENEMIES[e.k].r + 0.45) continue;
+          s.hit.add(e.id);
+          this.hitEnemy(s.p, e, s.dmg, 3);
+          if (s.splash) for (const o of [...this.enemies]) if (o !== e && dist(s, o) < s.splash) this.hitEnemy(s.p, o, s.dmg * 0.5, 2);
+          if (!s.pierce) { gone = true; break; }
+        }
+        this.shove(s.p, (q) => dist(s, q) < 0.9);
+      }
+      s.left -= STEP;
+      if (gone || s.left <= 0) {
+        this.shots.splice(this.shots.indexOf(s), 1);
+        if (gone) this.emit('shotend', s.id, r2(s.x), r2(s.z));
+      }
+    }
+  }
+  hitEnemy(p, e, dmg, push) {
+    if (e.hp <= 0) return;
+    e.hp -= dmg;
+    if (e.k === 'boss') { this.emit('hit', e.id, Math.round(dmg)); if (e.hp <= 0) this.bossFalls(p, e); return; } // far too heavy to push or stop
+    const d = dist(p, e) || 1;
+    e.kx += ((e.x - p.x) / d) * push; e.kz += ((e.z - p.z) / d) * push;
+    e.wind = 0; e.stun = 0.18;
+    if (!e.target || this.rand() < 0.4) e.target = p;
+    if (e.hp <= 0) {
+      this.enemies.splice(this.enemies.indexOf(e), 1);
+      p.stat.kills++;
+      this.emit('die', e.id, r2(e.x), r2(e.z), e.k);
+    } else this.emit('hit', e.id, Math.round(dmg));
+  }
+  hurt(p, dmg, from) {
+    if (this.shownSt(p) !== 'up' || p.rise > 0) return;
+    for (const k of this.players) {
+      if (k.shield <= 0 || k.st !== 'up' || dist(k, p) > k.h.special.cover) continue;
+      if (Math.abs(angDiff(yawTo(k, from), k.yaw)) < 1.5) { this.emit('block', k.i); return; }
+    }
+    p.hurtAt = this.t;
+    this.emit('hurt', p.i);
+    if (this.isTraitor(p)) {
+      // Immune, but it must look real: the shown bar drops like anyone's and stops just above empty.
+      p.fake = Math.max(p.max * (0.07 + this.rand() * 0.06), p.fake - dmg);
+      return;
+    }
+    p.hp -= dmg;
+    if (p.act !== 'revive') p.prog = 0;
+    if (p.hp <= 0) {
+      p.hp = 0; p.st = 'down'; p.bleed = tune.bleed_time * this.lv.bleed; p.rev = 0; p.stat.down++; p.shield = p.cast = p.hide = 0;
+      this.losesRune(p);
+      this.emit('down', p.i);
+    }
+  }
+  losesRune(p) { if (p.carry) { p.carry = false; this.drop(p.x, p.z); this.emit('dropped', p.i); } }
+
+  // ---- Enemies -------------------------------------------------------------------------------------
+  addEnemy(k, x, z) {
+    const e = { id: this.nextId++, k, x, z, hp: ENEMIES[k].hp * this.lv.hp, yaw: 0, cd: 0.6, wind: 0, stun: 0.7, kx: 0, kz: 0, target: null, think: 0, side: this.rand() < 0.5 ? 1 : -1 };
+    collide(e, 0.5, this.world);
+    this.enemies.push(e);
+    this.emit('rise', e.id, k, r2(e.x), r2(e.z));
+  }
+  // With two minutes to go the Frost King climbs out of the snow and goes for the portal.
+  wakeBoss() {
+    this.bossCame = true;
+    const k = ENEMIES.boss, a = this.rand() * Math.PI * 2, n = this.players.filter((p) => p.st !== 'ghost').length;
+    const hp = k.hp * this.lv.hp * (0.4 + 0.15 * n); // fewer heroes left, a smaller fight
+    this.boss = { id: this.nextId++, k: 'boss', x: Math.cos(a) * 27, z: Math.sin(a) * 27, hp, max: hp, yaw: Math.atan2(Math.cos(a), Math.sin(a)), cd: 2.5, think: 0, throwCd: 6, kx: 0, kz: 0, target: null, move: null, called: false };
+    this.enemies.push(this.boss);
+    this.emit('boss', this.boss.id, r2(this.boss.x), r2(this.boss.z));
+  }
+  tickBoss(e, up) {
+    const k = ENEMIES.boss;
+    e.cd -= STEP; e.think -= STEP; e.throwCd -= STEP;
+    if (e.move) { // the blow lands where it was aimed, so anyone who saw it coming can step away
+      if ((e.move.t -= STEP) <= 0) { const m = e.move; e.move = null; e.cd = k.cd; this.quake(m.x, m.z, m.r, m.dmg, m.gate); }
+      return;
+    }
+    if (!e.called && e.hp < e.max * 0.5) { e.called = true; e.cd = 1.4; this.emit('roar', e.id); this.raise(e.x, e.z, this.lv.dig * 2, 8); }
+    if (e.think <= 0) {
+      e.think = 3;
+      const close = up.filter((p) => dist(p, e) < 16).sort((a, b) => dist(a, e) - dist(b, e))[0];
+      e.target = this.runes > 0 && (!close || this.rand() < 0.5) ? null : close || up[Math.floor(this.rand() * up.length)] || null;
+    }
+    if (e.target && this.shownSt(e.target) !== 'up') e.target = null;
+    const far = up.filter((p) => dist(p, e) > k.hurl.min && dist(p, e) < k.hurl.max);
+    if (e.throwCd <= 0 && e.cd <= 0 && far.length) {
+      const p = far[Math.floor(this.rand() * far.length)];
+      e.throwCd = k.hurl.every; e.yaw = yawTo(e, p);
+      e.move = { t: k.hurl.windup, x: p.x, z: p.z, r: k.hurl.r, dmg: k.hurl.dmg };
+      this.emit('hurl', e.id, r2(p.x), r2(p.z), k.hurl.r, k.hurl.windup);
+      return;
+    }
+    const goal = e.target || { x: 0, z: 0 }, d = dist(e, goal), reach = e.target ? k.reach : 8.5;
+    e.yaw = yawTo(e, goal);
+    if (d < reach) {
+      if (e.cd > 0) return;
+      const s = Math.min(1, 4.2 / (d || 1));
+      e.move = { t: k.windup, x: e.x + (goal.x - e.x) * s, z: e.z + (goal.z - e.z) * s, r: k.slam, dmg: k.dmg, gate: !e.target };
+      this.emit('slam', e.id, r2(e.move.x), r2(e.move.z), k.slam, k.windup);
+      return;
+    }
+    const sp = k.speed * this.lv.speed * STEP;
+    e.x += ((goal.x - e.x) / d) * sp; e.z += ((goal.z - e.z) / d) * sp;
+    const c = Math.hypot(e.x, e.z); if (c < 7.4) { e.x *= 7.4 / c; e.z *= 7.4 / c; } // never inside the portal
+  }
+  quake(x, z, r, dmg, gate) {
+    this.emit('quake', r2(x), r2(z), r);
+    for (const p of this.players) {
+      const d = dist(p, { x, z });
+      if (d > r || this.shownSt(p) !== 'up') continue;
+      this.hurt(p, dmg * this.lv.dmg, { x, z });
+      if (p.shield <= 0 && p.rise <= 0) { p.kx = ((p.x - x) / (d || 1)) * ENEMIES.boss.push; p.kz = ((p.z - z) / (d || 1)) * ENEMIES.boss.push; }
+    }
+    if (gate && this.runes > 0) {
+      this.repair = Math.max(0, this.repair - tune.boss_gnaw * this.lv.dmg);
+      if (this.t - this.portalAlertAt > 12) { this.portalAlertAt = this.t; this.emit('gnaw'); }
+    }
+  }
+  bossFalls(p, e) {
+    this.boss = null; p.stat.kills++;
+    this.emit('bossdead', e.id, p.i);
+    for (const o of this.enemies) if (o !== e) this.emit('die', o.id, r2(o.x), r2(o.z), o.k);
+    this.enemies.length = 0;
+    this.repair = Math.min(this.runes * 25, this.repair + tune.boss_gift);
+    for (const q of this.players) if (q.st === 'up') { q.hp = Math.min(q.max, q.hp + q.max * 0.5); q.fake = Math.min(q.max, q.fake + q.max * 0.5); }
+  }
+  kindNow() {
+    const n = this.rand();
+    if (this.t > tune.shade_at * this.lv.later && n < 0.2) return 'shade';
+    if (this.t > tune.crawler_at * this.lv.later && n < 0.5) return 'crawler';
+    return 'zombie';
+  }
+  raise(x, z, n, d) {
+    for (let i = 0; i < n && this.enemies.length < 48; i++) {
+      const a = this.rand() * Math.PI * 2;
+      this.addEnemy(this.kindNow(), x + Math.cos(a) * d, z + Math.sin(a) * d);
+    }
+  }
+  spawn() {
+    this.spawnCd -= STEP;
+    if (this.spawnCd > 0) return;
+    const f = Math.min(1, this.t / tune.match_len);
+    this.spawnCd = (tune.spawn_every + (tune.spawn_every_end - tune.spawn_every) * f) * this.lv.gap;
+    if (this.enemies.length >= (tune.horde_start + (tune.horde_end - tune.horde_start) * f) * this.lv.horde * (this.boss ? 0.45 : 1)) return;
+    const up = this.players.filter((p) => p.st !== 'ghost');
+    if (!up.length) return;
+    // Later on, more of them come for the portal itself
+    const at = this.runes > 0 && this.rand() < 0.35 ? { x: 0, z: 0 } : up[Math.floor(this.rand() * up.length)];
+    const a = this.rand() * Math.PI * 2, d = 24 + this.rand() * 12;
+    let x = at.x + Math.cos(a) * d, z = at.z + Math.sin(a) * d;
+    const m = Math.hypot(x, z); if (m > WALK_R - 2) { x *= (WALK_R - 2) / m; z *= (WALK_R - 2) / m; }
+    if (this.players.some((p) => p.st === 'up' && Math.hypot(p.x - x, p.z - z) < 13)) return;
+    this.addEnemy(this.kindNow(), x, z);
+  }
+  tickEnemies() {
+    const list = this.enemies, seen = this.players.filter((p) => this.shownSt(p) === 'up'), up = seen.filter((p) => p.hide <= 0);
+    for (const e of [...list]) {
+      if (e.k === 'boss') { this.tickBoss(e, seen); continue; }
+      const k = ENEMIES[e.k];
+      e.cd -= STEP; e.think -= STEP; e.stun -= STEP;
+      if (e.think <= 0) {
+        e.think = 0.5;
+        let best = null, bd = this.dark ? 34 : 24;
+        for (const p of up) { const d = dist(e, p) * (p === e.target ? 0.75 : 1); if (d < bd) { bd = d; best = p; } }
+        e.target = best;
+        if (!best && Math.hypot(e.x, e.z) > 60 && up.length && up.every((p) => dist(p, e) > 55)) { list.splice(list.indexOf(e), 1); this.emit('fade', e.id); continue; }
+      }
+      if (e.target && (this.shownSt(e.target) !== 'up' || e.target.hide > 0)) e.target = null;
+      const goal = e.target || { x: 0, z: 0 }, d = dist(e, goal);
+      const reach = e.target ? k.reach : 5;
+      if (e.wind > 0) {
+        e.wind -= STEP;
+        if (e.wind <= 0) {
+          if (e.target) { if (d < k.reach + 0.7) this.hurt(e.target, k.dmg * this.lv.dmg, e); }
+          else if (this.runes > 0) {
+            this.repair = Math.max(0, this.repair - tune.portal_gnaw * this.lv.dmg);
+            if (this.t - this.portalAlertAt > 20) { this.portalAlertAt = this.t; this.emit('gnaw'); }
+          }
+          e.cd = k.cd;
+        }
+      } else if (d < reach && e.cd <= 0 && e.stun <= 0) { e.wind = k.windup; this.emit('swing', e.id); }
+      let vx = 0, vz = 0;
+      if (e.stun <= 0 && e.wind <= 0 && d > reach * 0.8) {
+        const sp = k.speed * this.lv.speed * (e.target ? 1 : 0.75);
+        vx = ((goal.x - e.x) / d) * sp; vz = ((goal.z - e.z) / d) * sp;
+        if (e.stuck > 0) { e.stuck -= STEP; const t = vx; vx = -vz * e.side; vz = t * e.side; }
+      }
+      const ox = e.x, oz = e.z;
+      if (e.target || vx || vz) e.yaw = yawTo(e, goal);
+      e.x += (vx + e.kx) * STEP; e.z += (vz + e.kz) * STEP;
+      e.kx *= 0.85; e.kz *= 0.85;
+      for (const o of list) if (o !== e) { // keep a crowd from standing inside itself
+        const dx = e.x - o.x, dz = e.z - o.z, q = dx * dx + dz * dz;
+        if (q < 1 && q > 0.0001) { const s = (1 - Math.sqrt(q)) * 0.12; e.x += dx * s; e.z += dz * s; }
+      }
+      collide(e, k.r, this.world);
+      if ((vx || vz) && Math.hypot(e.x - ox, e.z - oz) < k.speed * STEP * 0.25 && !(e.stuck > 0)) { e.stuck = 0.6; e.side = -e.side; }
+    }
+  }
+
+  // ---- The traitor ------------------------------------------------------------------------------------
+  power(i, name) {
+    const p = this.players[i];
+    if (this.phase !== 'play' || !this.isTraitor(p) || p.st !== 'up') return false;
+    if (name === 'fake') {
+      if (p.faking) { this.riseFake(p, 0.25); return true; }
+      if (p.cd.fake > 0 || p.ritual >= 0) return false;
+      p.faking = true; p.bleed = tune.bleed_time; p.rev = 0; p.shield = p.cast = p.hide = 0;
+      this.losesRune(p);
+      this.emit('down', p.i);
+      return true;
+    }
+    if (p.faking) return false;
+    if (name === 'ritual') {
+      if (p.ritual >= 0) { this.stopRitual(p); return true; }
+      if (p.crystals < tune.crystals || Math.hypot(p.x, p.z) > 8) return false;
+      p.ritual = 0;
+      this.emit('ritual');
+      return true;
+    }
+    if (p.cd[name] === undefined || p.cd[name] > 0) return false;
+    if (name === 'summon') { p.cd.summon = tune.summon_cd; this.raise(p.x, p.z, tune.summon_count, 11); }
+    if (name === 'dark') { p.cd.dark = tune.dark_cd; this.darkUntil = this.t + tune.dark_len; this.emit('dark', tune.dark_len); }
+    if (name === 'curse') {
+      const spots = this.shrines.filter((s) => !s.rune && Math.hypot(s.x, s.z) < 60);
+      if (!this.canCurse(p) || !spots.length) return false;
+      p.cd.curse = tune.curse_cd; p.curses++;
+      this.runes--;
+      this.repair = Math.min(this.runes * 25, Math.max(0, this.repair - tune.curse_damage));
+      const s = spots[Math.floor(this.rand() * spots.length)];
+      s.open = false; s.prog = 0; s.rune = true;
+      this.emit('cursed', this.shrines.indexOf(s));
+    }
+    return true;
+  }
+  canCurse(p) { return this.runes > 0 && p.curses < tune.curse_uses && this.t < tune.match_len - tune.curse_stop; }
+  stopRitual(p, by) {
+    p.ritual = -1;
+    this.emit('ritualstop', by ? by.i : -1);
+    if (by) { const d = dist(p, by) || 1; p.kx = ((p.x - by.x) / d) * 12; p.kz = ((p.z - by.z) / d) * 12; }
+  }
+  riseFake(p, share) {
+    p.faking = false; p.rev = 0; p.cd.fake = tune.fake_cd; p.hurtAt = this.t;
+    p.fake = p.max * share; p.rise = tune.rise_time;
+  }
+
+  // ---- The end ----------------------------------------------------------------------------------------
+  checkEnd() {
+    if (this.phase !== 'play') return;
+    const loyal = this.players.filter((p) => !this.isTraitor(p));
+    if (loyal.every((p) => p.st === 'ghost')) return this.finish('darkness', 'dead');
+    if (this.t < tune.match_len) return;
+    if (this.runes < 4 || this.repair < tune.portal_need) return this.finish('darkness', 'unfinished');
+    this.phase = 'rally'; // everybody gathers at the open portal before the talking starts
+    this.rallyEnds = this.t + tune.rally_len;
+    this.boss = null;
+    for (const e of this.enemies) this.emit('fade', e.id);
+    this.enemies = []; this.shots = [];
+    for (const p of this.players) {
+      const a = (p.i / 4) * Math.PI * 2 + Math.PI / 4;
+      p.x = Math.cos(a) * 6; p.z = Math.sin(a) * 6; p.y = height(p.x, p.z); p.vy = p.kx = p.kz = 0; p.ground = true;
+      p.yaw = Math.atan2(p.x, p.z); p.act = null; p.ritual = -1; p.carry = false; p.shield = 0;
+      if (p.faking) this.riseFake(p, 0.4);
+      if (p.st === 'down') { p.st = 'up'; p.hp = p.max * 0.4; }
+      p.cast = p.hide = p.rise = 0;
+    }
+    this.emit('rally', tune.rally_len);
+  }
+  openVote() {
+    this.phase = 'vote';
+    this.voteEnds = this.t + tune.vote_len;
+    for (const p of this.players) p.voteAt = this.t + 10 + this.rand() * 16;
+    this.emit('vote', tune.vote_len);
+  }
+  // target: 0 to 3, or -1 for "leave nobody"
+  vote(i, target) {
+    if (this.phase !== 'vote' || !(Number.isInteger(target) && target >= -1 && target < this.players.length) || target === i) return false;
+    this.votes[i] = target;
+    this.emit('voted', i);
+    return true;
+  }
+  tickVote() {
+    for (const p of this.players) if (p.bot && this.votes[p.i] === null && this.t >= p.voteAt) this.vote(p.i, botVote(this, p));
+    if (this.votes.every((x) => x !== null)) this.voteEnds = Math.min(this.voteEnds, this.t + 4);
+    if (this.t < this.voteEnds) return;
+    const n = [0, 0, 0, 0];
+    for (const x of this.votes) if (x !== null && x >= 0) n[x]++;
+    const nobody = this.votes.filter((x) => x === -1).length, top = Math.max(...n);
+    const out = top > 0 && top > nobody && n.filter((c) => c === top).length === 1 ? n.indexOf(top) : -1;
+    this.left = out;
+    if (out === this.traitor) this.finish('heroes', 'caught');
+    else this.finish('darkness', out < 0 ? 'nobody' : 'innocent');
+  }
+  finish(winner, reason) {
+    if (this.phase === 'end') return;
+    this.phase = 'end';
+    this.result = {
+      winner, reason, traitor: this.traitor, left: this.left ?? -1, votes: this.votes, time: Math.round(this.t),
+      stats: this.players.map((p) => ({ ...p.stat, mend: Math.round(p.stat.mend) })),
+    };
+    this.emit('end', this.result);
+  }
+
+  // ---- What each browser is told ---------------------------------------------------------------------
+  // Everyone gets `common`. Only `selfView` may hold a secret, and only about its own player.
+  common() {
+    return {
+      t: r2(this.t), ph: this.phase, left: r2(Math.max(0, (this.phase === 'vote' ? this.voteEnds : this.phase === 'rally' ? this.rallyEnds : tune.match_len) - this.t)),
+      runes: this.runes, woken: this.woken, rep: r2(this.repair), dark: this.dark ? 1 : 0, turned: this.traitor >= 0 ? 1 : 0,
+      P: this.players.map((p) => [r2(p.x), r2(p.y), r2(p.z), r2(p.yaw), this.shownHp(p), this.shownSt(p), p.carry ? 1 : 0, p.act === 'crystal' ? 'search' : p.act || '', p.shield > 0 ? 1 : 0, p.light > 0 ? 1 : 0, this.shownSt(p) === 'down' ? Math.ceil(p.bleed) : 0, p.ritual >= 0 ? r2(p.ritual / tune.ritual_time) : 0, p.hide > 0 ? 1 : 0]),
+      E: this.enemies.map((e) => [e.id, e.k[0], r2(e.x), r2(e.z), r2(e.yaw), r2(e.hp / (e.max || ENEMIES[e.k].hp))]),
+      S: this.shrines.map((s) => (s.open ? -1 : r2(Math.min(1, s.prog / tune.search_time)))),
+      L: this.loose.map((l) => [l.id, r2(l.x), r2(l.z)]),
+      V: this.votes.map((x) => (x === null ? 0 : 1)),
+    };
+  }
+  selfView(i) {
+    const p = this.players[i], c = this.phase === 'play' ? this.context(p) : null;
+    const me = {
+      seq: p.seq, x: p.x, y: p.y, z: p.z, vy: p.vy, kx: p.kx, kz: p.kz, g: p.ground ? 1 : 0, sp: this.speedOf(p),
+      still: this.shownSt(p) === 'down' || p.rise > 0 ? 1 : 0, max: p.max, atk: r2(Math.max(0, p.atkCd)), cd: r2(Math.max(0, p.spCd)),
+      hint: c ? c.k : '', act: p.act || '', prog: r2(p.act === 'search' || p.act === 'revive' || p.act ? p.prog : 0),
+    };
+    if (this.isTraitor(p)) {
+      me.evil = {
+        cr: this.crystals.map((o) => [r2(o.x), r2(o.z), o.got ? 1 : 0]), n: p.crystals, need: tune.crystals,
+        cd: Object.fromEntries(Object.entries(p.cd).map(([k, x]) => [k, Math.ceil(x)])),
+        uses: tune.curse_uses - p.curses, canCurse: this.canCurse(p) ? 1 : 0, faking: p.faking ? 1 : 0, ritual: r2(p.ritual), near: Math.hypot(p.x, p.z) < 8 ? 1 : 0,
+      };
+    }
+    return me;
+  }
+}
