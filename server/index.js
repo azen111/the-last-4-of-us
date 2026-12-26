@@ -15,7 +15,7 @@ import { lanAddresses } from './lan.js';
 for (const [k, x] of Object.entries(JSON.parse(process.argv.find((a) => a.startsWith('--tune='))?.slice(7) || process.env.TUNE || '{}'))) if (globalThis.CONFIG[k]) globalThis.CONFIG[k].value = x;
 
 const PUB = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.webmanifest': 'application/manifest+json' };
 const cache = new Map();
 const server = http.createServer((req, res) => {
   let name;
@@ -30,7 +30,7 @@ const server = http.createServer((req, res) => {
     let c = cache.get(file);
     if (!c || c.m !== st.mtimeMs) { const raw = fs.readFileSync(file); c = { m: st.mtimeMs, raw, gz: zlib.gzipSync(raw) }; cache.set(file, c); }
     const gz = /\bgzip\b/.test(req.headers['accept-encoding'] || '');
-    res.writeHead(200, { 'content-type': type, 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff', ...(gz && { 'content-encoding': 'gzip' }) });
+    res.writeHead(200, { 'content-type': type, 'cache-control': type === 'image/webp' ? 'public, max-age=3600' : 'no-cache', 'x-content-type-options': 'nosniff', ...(gz && { 'content-encoding': 'gzip' }) });
     res.end(gz ? c.gz : c.raw);
   });
 });

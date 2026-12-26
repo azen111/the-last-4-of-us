@@ -19,8 +19,10 @@
 
 <main id="menu" class="screen">
   <div class="card">
+    <div class="mleft"><div id="cast"></div>
     <h1>The Last 4 of Us</h1>
-    <p class="lead">Repair the portal. Escape the island. One of you will turn.</p>
+    <p class="lead">Repair the portal. Escape the island. One of you will turn.</p></div>
+    <div class="mright">
     <label for="name">Your name</label>
     <input id="name" maxlength="14" autocomplete="off" spellcheck="false" placeholder="Hero">
     <button id="create" class="big">Create a room</button>
@@ -32,29 +34,26 @@
     <p id="err" class="err" role="alert"></p>
     <p class="how desk"><b>WASD</b> move · <b>Mouse</b> look · <b>Click</b> attack · <b>Q</b> special · <b>E</b> hold to use · <b>Space</b> jump · <b>Enter</b> chat</p>
     <button id="ios" class="ghostbtn" hidden>Play full screen on iPhone</button>
-    <p class="how touch">Left thumb moves. Drag on the right to look. Hold the hand button to use things.</p>
+    <p class="how touch">Left thumb moves. Drag on the right to look. The left bow, sword or staff button also attacks. Hold the hand button to use things.</p></div>
   </div>
 </main>
 
 <main id="lobby" class="screen" hidden>
-  <div class="card wide">
-    <div class="codeline"><div><small>Room code</small><strong id="lcode"></strong></div><button id="copy" class="ghostbtn">Copy invite link</button></div>
-    <div id="picks"></div>
-    <p id="pickinfo" class="note"></p>
+  <div class="lob">
+    <div class="codeline"><div><small>Room code</small><strong id="lcode"></strong></div><p id="lnote" class="note"></p><button id="copy" class="ghostbtn">Copy invite link</button></div>
     <div id="seats"></div>
-    <div id="levelrow"><span>Difficulty</span><div id="levels"></div></div>
-    <p id="levelnote" class="note"></p>
-    <p id="lnote" class="note"></p>
-    <div class="row"><button id="leave" class="ghostbtn">Leave</button><button id="start" class="big">Start</button></div>
+    <div class="choose"><h2>Choose your hero</h2><div id="picks"></div><p id="pickinfo"></p>
+      <div id="levelrow"><span>Difficulty</span><div id="levels"></div></div><p id="levelnote" class="note"></p></div>
+    <div class="lfoot"><button id="leave" class="ghostbtn">Leave</button><button id="start" class="big">Start</button></div>
   </div>
 </main>
 
 <div id="hud" hidden>
   <div id="vig"></div>
-  <div id="top"><div id="clock">10:00</div><div id="bar"><i></i><b></b></div><div id="runes"></div><div id="goal"></div><div id="task"></div><div id="boss" hidden><span>The Grave King</span><i><b></b></i></div></div>
+  <div id="top"><canvas id="compass" width="720" height="56"></canvas><div id="line"><div id="clock">10:00</div><div id="bar"><i></i><b></b></div><div id="runes"></div></div><div id="goal"></div><div id="task"></div><div id="boss" hidden><span>The Grave King</span><i><b></b></i></div>
+    <div id="news" role="status"><div id="shout" hidden></div><div id="toasts"></div></div></div>
   <div id="team"></div>
   <canvas id="map" width="320" height="320"></canvas>
-  <div id="toasts" aria-live="polite"></div>
   <div id="cross"></div>
   <div id="prompt"><span></span><i><b></b></i></div>
   <div id="self"><div id="hp"><i></i><span></span></div></div>
@@ -65,7 +64,7 @@
   <div id="tools"><button id="bchat" aria-label="Chat"></button><button id="bfull" aria-label="Full screen"></button><button id="bmute" aria-label="Sound"></button><button id="bmenu" aria-label="Menu"></button></div>
   <div id="touch">
     <div id="stick"><i></i></div>
-    <button id="tatk" aria-label="Attack"></button><button id="tsp" aria-label="Special"></button><button id="tuse" aria-label="Use"></button><button id="tjump" aria-label="Jump"></button>
+    <button id="tatk" aria-label="Attack"></button><button id="tatk2" aria-label="Attack with the left thumb"></button><button id="tsp" aria-label="Special"></button><button id="tuse" aria-label="Use"></button><button id="tjump" aria-label="Jump"></button>
   </div>
 </div>
 
@@ -79,9 +78,9 @@
   <li>Your magic leaves <b>traces</b>. They show up later. Wipe them away before someone reads three.</li>
   <li>Then break the portal. If it opens, you become the witch and hunt them.</li></ul><button id="revok">I understand</button></div></div>
 
-<div id="vote" hidden><div class="card wide"><h2>The portal is open</h2><p>One of you joined the darkness. Who is it? If you are right, the witch starts slow and dazed. <b id="vtime"></b><span id="vhint"></span></p>
-  <div id="vcards"></div><button id="vnone" class="ghostbtn">I don't know, pick nobody</button><div id="quick"></div>
-  <div id="vlog"></div><form id="vchat" class="row"><input id="vin" maxlength="120" autocomplete="off" placeholder="Talk it out..."><button>Send</button></form></div></div>
+<div id="vote" hidden><div class="card vbox"><div class="vhead"><h2>Who is the traitor?</h2><b id="vtime"></b><p>The portal is open. Pick right, and the witch starts slow and dazed.<span id="vhint"></span></p></div>
+  <div class="vleft"><div id="vcards"></div><button id="vnone" class="ghostbtn">I don't know, pick nobody</button></div>
+  <div class="vright"><div id="vlog"></div><div id="quick"></div><form id="vchat" class="row"><input id="vin" maxlength="120" autocomplete="off" placeholder="Talk it out..."><button>Send</button></form></div></div></div>
 
 <div id="end" hidden><div class="card wide"><h2 id="etitle"></h2><p id="ewhy"></p><div id="ewho"></div><ul id="efacts"></ul><div class="scroll"><table id="estats"></table></div><button id="again" class="big">Back to the room</button></div></div>
 

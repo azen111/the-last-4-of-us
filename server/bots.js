@@ -187,7 +187,11 @@ export function botHunt(m, p) {
     if (d < 25 && m.rand() < STEP) m.power(p.i, 'shades');
     if (h.open && h.shut <= 0 && up.some((q) => q.slip > WITCH.hold * 0.45 && dist(p, q) > 3.5) && m.rand() < STEP * 5) m.power(p.i, 'seal');
     if (d > 7 && d < 15 && facing && m.rand() < STEP * 2) m.power(p.i, 'blink');
-    return steer(p, q, 2.4, q, d < WITCH.claw.reach - 0.4 ? ATTACK : d < 24 && d > 6 && m.rand() < 0.1 ? SPECIAL : 0);
+    const vx = (q.x - (a.sx ?? q.x)) / STEP, vz = (q.z - (a.sz ?? q.z)) / STEP, ahead = a.who === q.i && Math.hypot(vx, vz) < 14 ? Math.min(0.7, d / 16) : 0; a.sx = q.x; a.sz = q.z; a.who = q.i;
+    a.vx = (a.vx || 0) + (vx * (ahead > 0) - (a.vx || 0)) * 0.15; a.vz = (a.vz || 0) + (vz * (ahead > 0) - (a.vz || 0)) * 0.15; // cut them off instead of trailing behind
+    let to = { x: q.x + a.vx * ahead, z: q.z + a.vz * ahead }; const rock = m.world.near(p.x, p.z).find((o) => o.r > WITCH.fly.slip && dist(o, p) < o.r + 4); if (rock && d > 4) to = around(p, to, rock, rock.r + 1.2);
+    const leap = p.soar <= 0 && d > 5 && d < 11 && facing && m.rand() < STEP * 1.2 ? 1 : 0;
+    return steer(p, to, d < 3 ? 2.4 : 0.5, q, leap | (d < WITCH.claw.reach + 0.8 ? ATTACK : d < 24 && d > 6 && m.rand() < 0.1 ? SPECIAL : 0));
   }
   if (p.st !== 'up') return { mx: 0, mz: 0, yaw: p.yaw, b: 0 };
   const d = dist(p, w), awake = h.stun < 0.5, blow = m.blows.find((b) => dist(p, b) < b.r + 0.6 && b.t < 0.7);

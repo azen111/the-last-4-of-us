@@ -289,6 +289,39 @@ export function poseKing(o, e, dt, time) {
   }
   const n = Math.floor(o.u * 2); o.stomped = o.n !== undefined && n !== o.n && mv > 0.5; o.n = n;
 }
+// Something loose on a spring: it lags, overshoots a little and settles
+function sway(f, key, to, stiff, damp, dt) {
+  const v = key + 'V'; f[key] ??= to; f[v] ??= 0;
+  for (let left = min(dt, 0.1); left > 0; left -= 1 / 60) { const h = min(left, 1 / 60); f[v] += ((to - f[key]) * stiff - f[v] * damp) * h; f[key] += f[v] * h; }
+  return f[key];
+}
+const CLAW = [[1, 1, 0], [-1, 0, 1], [0, 1, 1]]; // which way she twists, and which arms strike
+/** The witch in flight. s: fwd and side speed, turn rate, vy, air (metres up), slump and laugh 0 to 1, scream 0 to 1,
+ *  claw { k, n } or null, chase 0 to 1 (how close her prey is), gaze (where it is, from her own point of view). */
+export function flyWitch(o, s, dt, time) {
+  const f = (o.f ||= {}), free = 1 - s.slump, awake = free * (1 - s.laugh), up = s.air > 0.25 ? clamp(s.vy * 0.06, -1, 0.75) : 0, wild = max(s.laugh, s.scream);
+  const lean = sway(f, 'lean', (clamp(s.fwd * 0.062, -0.28, 0.62) - up * 0.75) * awake * (1 - s.scream * 1.3) + s.slump * 0.55 - s.laugh * 0.2, 90, 13, dt);
+  const bank = sway(f, 'bank', (clamp(s.turn * 0.1, -0.5, 0.5) - clamp(s.side * 0.055, -0.4, 0.4)) * awake, 70, 11, dt);
+  const trail = sway(f, 'trail', clamp(s.fwd * 0.07, -0.35, 0.72) - up * 0.45 - s.slump * 0.3, 42, 7, dt), swing = sway(f, 'swing', clamp(s.turn * -0.12 - s.side * 0.05, -0.6, 0.6), 34, 5.5, dt);
+  const hover = sway(f, 'hover', 0.42 + min(0.22, Math.abs(s.fwd) * 0.03) - s.slump * 0.42 + s.laugh * 0.2 + s.scream * 0.3, 40, 9, dt) + sin(time * 1.9) * 0.07 * free;
+  let twist = 0, dip = 0, hitA = 0, windA = 0, side = 0, R0 = 0, L0 = 0;
+  if (s.claw) { const k = s.claw.k; [side, R0, L0] = CLAW[s.claw.n] || CLAW[0]; const back = 1 - soft((k - 0.66) / 0.34); windA = soft(k / 0.4) * back; hitA = soft((k - 0.42) / 0.13) * back; twist = side * (-0.65 * windA + 1.5 * hitA); dip = (side ? 0.1 : 0.42) * windA - (side ? 0.2 : 0.75) * hitA; }
+  const a = -lean - (side ? 0.18 : 0.4) * hitA + (side ? 0 : 0.25) * windA * (1 - hitA), H = 1.2;
+  o.body.rotation.set(a, twist, bank + sin(time * 0.9) * 0.03 * free); o.body.position.set(H * sin(bank), hover + dip + H * (1 - cos(a)), -H * sin(a)); // she turns about her hips, not her hem
+  o.skirt.rotation.set(-trail - hitA * 0.2, swing * 0.5 - twist * 0.5, swing);
+  for (let i = 0; i < 4; i++) o.robeMorph[i] = clamp(0.3 + 0.32 * sin(time * (2.2 + min(7, Math.abs(s.fwd)) * 0.45) + i * 1.7) + (i > 1 ? trail * 0.5 : -trail * 0.2), 0, 1.1);
+  const shake = wild * sin(time * 26) * 0.05;
+  o.head.rotation.set(-a * 0.82 + (s.gaze ? clamp(s.gaze[1], -0.5, 0.5) : 0) * awake + s.slump * -0.75 + wild * 0.42 + shake, (s.gaze ? clamp(s.gaze[0], -1.1, 1.1) * awake : 0) - twist * 0.7, -bank * 0.7 + sin(time * 1.1) * 0.07 + s.slump * 0.25); f.gx = 0;
+  o.chest.rotation.set(shake * 0.6 + wild * 0.12, 0, 0);
+  const near = sway(f, 'near', s.chase * awake * (1 - wild), 26, 9, dt), go = clamp(s.fwd / 7, 0, 1) * awake * (1 - wild);
+  for (const [arm, elbow, d, w, on] of [[o.armL, o.elbowL, -1, 0, L0], [o.armR, o.elbowR, 1, 1.7, R0]]) {
+    const beat = sin(time * 2.1 + w), reach = lerp(0.5 + beat * 0.13 - go * 0.75, 1.25 - a * 0.75 + beat * 0.2, near); // swept back like wings, or stretched out for whoever she is after
+    let x = lerp(reach, 0.12 + sin(time * 1.4 + w) * 0.05, s.slump), z = d * lerp(lerp(0.38 + go * 0.5, 0.22 + beat * 0.08, near), 0.08, s.slump), e = lerp(lerp(1.05 - go * 0.55, 0.45 - beat * 0.25, near), 0.25, s.slump);
+    x = lerp(x, 1.75, wild); z = lerp(z, d * 1.25, wild); e = lerp(e, 0.85, wild);
+    if (on) { x = lerp(x, 2.75, windA); z = lerp(z, d * (side ? 0.95 : 0.55), windA); e = lerp(e, 1.0, windA); x = lerp(x, 0.95, hitA); z = lerp(z, d * (side ? -0.75 : -0.12), hitA); e = lerp(e, 0.18, hitA); }
+    arm.rotation.set(x, 0, z); elbow.rotation.x = e;
+  }
+}
 export function poseWitch(o, t, time, spread) {
   o.body.position.y = 0.35 + sin(time * 1.3) * 0.1; const laugh = max(0, sin(time * 9)) * 0.05;
   o.head.rotation.set(0.12 + laugh * 1.6, sin(time * 0.7) * 0.25, sin(time * 0.9) * 0.08); o.chest.rotation.x = laugh * 0.5; o.body.rotation.z = sin(time * 0.8) * 0.03;

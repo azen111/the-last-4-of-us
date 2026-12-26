@@ -112,15 +112,20 @@ export const SECRETS = {
 // The witch, played by the traitor. poise: damage that staggers her for `stagger` seconds, then nothing does for `immune` more.
 //   dazed: how long she stands still at the start · speed: metres a second. Both depend on how the vote went
 export const WITCH = {
-  poise: 125, alone: 0.45, mend: 5, stagger: 3, immune: 4, // alone: how much of it she has against only two heroes
-  dazed: { caught: 6, other: 4.5 }, speed: { caught: 6.7, nobody: 6.9, innocent: 6.3 },
+  poise: 125, alone: 0.45, known: 0.7, mend: 5, stagger: 3, immune: 4, // how much of it she has against only two heroes, and after a right vote
+  dazed: { caught: 6, other: 4.5 }, speed: { caught: 6.5, nobody: 6.9, innocent: 6.3 },
   gloat: 2.6, // she stops to laugh over a fallen hero
   fear: { len: 1.8, speed: 1.35 }, // whoever she claws runs faster for a moment
-  claw: { reach: 4.4, arc: 1.05, dmg: 40, windup: 0.35, cd: 1.8, push: 12 },
+  // Flying. gain: how quickly she picks up speed · brake: how quickly she stops · air: the same, off the ground
+  // run: how much faster she gets by holding a straight line for `build` seconds; a sharp turn loses it
+  // leap, up, down: the jump and how fast it falls · again: seconds between leaps · slip: she passes through things thinner than this
+  fly: { gain: 6, brake: 3.4, air: 2.6, run: 0.14, build: 1.6, leap: 10.5, up: 16, down: 36, soar: 1.25, again: 6, slip: 0.79 },
+  dive: { r: 3.6, dmg: 22, push: 11 }, // landing from a leap
+  claw: { reach: 4.4, arc: 1.05, dmg: 40, windup: 0.35, cd: 1.8, push: 12, lunge: 3 }, // lunge: how far she throws herself at whoever is just out of reach
   hex: { range: 28, r: 3.2, dmg: 34, windup: 0.95, cd: 5 },
   snare: { radius: 11, len: 1.2, cd: 15 },
   shades: { count: 2, cd: 18 },
-  blink: { len: 13, cd: 7 },
+  blink: { len: 13, time: 0.3, cd: 7 },
   seal: { len: 4, cd: 17 }, // shuts the open portal. Staggering her breaks it
   rage: { speed: 1.08, quick: 1.35 }, // from the moment the portal opens: faster, and her powers come back sooner
   hold: 1.8, // seconds a hero must stand in the portal's light. Her claws send them back to the start

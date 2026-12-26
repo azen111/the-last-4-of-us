@@ -81,8 +81,9 @@ export class Match {
     p.yaw = m.yaw;
     if (p.st === 'down' || p.st === 'safe' || p.faking || p.rise > 0 || (this.isWitch(p) && this.hunt.stun > 0)) return;
     if (p.ritual >= 0 && (m.mx || m.mz)) this.stopRitual(p);
-    stepBody(p, { mx: m.mx, mz: m.mz, yaw: m.yaw, jump: !!(m.b & B.JUMP) }, this.speedOf(p), this.world, p.st === 'ghost');
-    this.wardOff(p);
+    const step = { mx: m.mx, mz: m.mz, yaw: m.yaw, jump: !!(m.b & B.JUMP) };
+    if (this.isWitch(p)) return this.fly(p, step);
+    stepBody(p, step, this.speedOf(p), this.world, p.st === 'ghost');
   }
   speedOf(p) {
     if (p.st === 'ghost') return 9;
@@ -773,7 +774,7 @@ export class Match {
     };
     if (p.task && !this.hunt) me.task = { k: p.task.k, o: p.task.o, v: Math.floor(p.task.v), need: p.task.need, done: p.task.done ? 1 : 0 };
     if (this.phase === 'offer') me.said = p.st === 'ghost' ? 2 : this.offer.said[i] ?? -1;
-    if (this.isWitch(p)) { me.cdMax = WITCH.hex.cd; me.hunt = { cd: Object.fromEntries(Object.entries(p.cd).map(([k, x]) => [k, Math.ceil(x)])), stun: this.hunt.stun > 0 ? 1 : 0 }; }
+    if (this.isWitch(p)) { me.cdMax = WITCH.hex.cd; me.fly = { fx: p.fx, fz: p.fz, run: p.run, dash: p.dash, dx: p.dx, dz: p.dz, soar: p.soar }; me.hunt = { cd: Object.fromEntries(Object.entries({ ...p.cd, soar: p.soar }).map(([k, x]) => [k, Math.ceil(x)])), stun: this.hunt.stun > 0 ? 1 : 0 }; }
     else if (this.isTraitor(p)) {
       me.evil = {
         cr: this.crystals.map((o) => [r2(o.x), r2(o.z), o.got ? 1 : 0]), n: p.crystals, need: tune.crystals,

@@ -140,7 +140,7 @@ export class Film {
 }
 
 let wing;
-function bat() {
+export function bat() {
   wing ||= (() => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, -0.12, 0.34, 0.02, -0.16, 0, 0, 0.12, 0.34, 0.02, -0.16, 0.3, 0, 0.12, 0, 0, 0.12, 0.34, 0.02, -0.16, 0.62, 0, 0.06, 0.3, 0, 0.12], 3)); return { g, m: new THREE.MeshBasicMaterial({ color: 0x07040b, side: THREE.DoubleSide, fog: false }) }; })();
   const o = new THREE.Group(), r = new THREE.Mesh(wing.g, wing.m), l = new THREE.Group(), lm = new THREE.Mesh(wing.g, wing.m); lm.scale.x = -1; l.add(lm); o.add(r, l); return o;
 }

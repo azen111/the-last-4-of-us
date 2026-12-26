@@ -99,7 +99,7 @@ export const solidMaterial = (more = {}, snowy = false) => patch(base({ vertexCo
     vec4 n1 = texture2D(tN, q * 0.42), n2 = texture2D(tN, q * 1.7);
     float grain = n1.r * 0.55 + n2.g * 0.45, stone = step(0.95, vS.z);
     ${snowy ? '' : `// cloth is woven: threads over and under, fading out before they get too small to draw
-    float cloth = step(0.89, vS.x) * step(vS.z, 0.7); vec2 th = q * 300.0;
+    float cloth = step(0.89, vS.x) * step(vS.z, 0.7); vec2 th = q * 620.0;
     float weave = sin(th.x * 0.5) * sin(th.y * 0.5) > 0.0 ? abs(sin(th.x)) : abs(sin(th.y));
     grain += cloth * (weave - 0.62) * 0.4 * (1.0 - smoothstep(0.5, 1.7, fwidth(th.x) + fwidth(th.y)));
     grain += step(0.5, vS.y) * (texture2D(tN, q * vec2(5.0, 0.55)).g - 0.5) * 0.9; // hammered, scratched metal`}

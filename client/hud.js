@@ -15,26 +15,50 @@ const P = {
   rune: '<path d="M5 2h14l2 5v15H3V7z"/><path d="M11 6h2v5l4-2v2l-4 2v5h-2v-4l-4 2v-2l4-2z" fill="#10152f"/>',
   hand: '<path d="M7 11V5a1.500 1.500 0 013 0v5h.6V3.500a1.500 1.500 0 013 0V10h.6V5a1.500 1.500 0 013 0v8l1.300-2.300a1.500 1.500 0 012.600 1.500L18 19c-1 2-3 3-6 3-4 0-6-3-6-6z"/>',
   sword: '<path d="M20 2l2 2-11 11-3-3zM6 12l6 6-2 2-2-2-4 4-2-2 4-4-2-2z"/>', jump: '<path d="M12 3l8 9h-5v4H9v-4H4zM5 19h14v2H5z"/>',
+  staff: '<path d="M14.200 9.800L4.500 21.500 2.500 19.700 12.500 8.300z"/><path d="M17 1l1.500 3.500L22 6l-3.500 1.500L17 11l-1.500-3.500L12 6l3.500-1.500z"/><path d="M8 2l.8 1.900 1.900.8-1.900.8L8 7.400l-.8-1.900-1.900-.8 1.900-.8zM20 13l.7 1.600 1.600.7-1.600.7-.7 1.600-.7-1.600-1.600-.7 1.600-.7z"/>',
+  bow: '<path d="M7 1.500c8 2 12.500 6 12.500 10.500S15 20.500 7 22.500l.8-2c5.200-1.700 8.700-4.700 8.700-8.500S13 5.200 7.800 3.500z"/><path d="M7.200 3l.9.2v17.600l-.9.2z"/><path d="M1 11h15V8.500l6 3.500-6 3.500V13H1z"/>',
+  sun: '<path d="M11.400 11.200l1.500 1.500-8.800 9.300-1.700-1.600z"/><path fill-rule="evenodd" d="M15.500 3.700a5 5 0 110 10 5 5 0 010-10zm0 2.500a2.500 2.500 0 100 5 2.500 2.500 0 000-5z"/><path d="M14.700.5h1.600v2.300h-1.600zM14.700 14.600h1.600v2.300h-1.600zM21.400 7.900h2.300v1.600h-2.300zM7.300 7.900h2.300v1.600H7.300zM19.600 3.500L21.200 2l1.100 1.100-1.600 1.600zM8.700 3.100L9.800 2l1.600 1.500-1.100 1.200zM19.600 13.900l1.100-1.200 1.600 1.600-1.100 1.100z"/>',
+  claw: '<path d="M4 2c0 8 1.500 14 5.500 20C3.500 17 1 10 4 2zM11 1c0 8 1.500 15 5.500 22-6-6-8.500-13.500-5.500-22zM18 2c0 6 .8 11 4 16-5-4-7-9.500-4-16z"/>',
+  flame: '<path d="M12.500 1c.8 4.500 6 6.500 6 13a6.500 6.500 0 01-13 0c0-3 1.500-5 2.700-6.500.3 1.800 1 2.700 2.100 3.200C10 7 10.500 3.500 12.500 1z"/><path d="M12 13c1.500 1.500 2.500 2.500 2.500 4.500a2.500 2.500 0 01-5 0c0-1.800 1.500-2.500 2.500-4.500z" fill="#fff"/>',
+  spin: '<path d="M19.800 11A8 8 0 006 6.500M4.200 13A8 8 0 0018 17.500" fill="none" stroke="currentColor" stroke-width="3"/><path d="M8.500 2v7H1.800zM15.500 22v-7h6.700z"/>',
+  pierce: '<path d="M7 10.500h8V6l8 6-8 6v-4.500H7z"/><path d="M1 10.500h4v3H1zM4 6h6v2H4zM4 16h6v2H4z"/>',
+  heart: '<path d="M12 21.500C4.500 16 1.500 12.500 1.500 8.200A5.500 5.500 0 0112 5.800a5.500 5.500 0 0110.500 2.400c0 4.300-3 7.800-10.500 13.300z"/><path d="M10.700 8h2.600v2.700H16v2.600h-2.700V16h-2.600v-2.700H8v-2.600h2.700z" fill="#fff"/>',
+  dash: '<path d="M2 5l7 7-7 7h4.500l7-7-7-7zM11 5l7 7-7 7h4.500l7-7-7-7z"/>', hurl: '<path d="M8 2h7l4 3.500-1 5L13.500 13H8L4.500 9.500 5 5z"/><path d="M3 13l4 3h10l4-3v3.500L17.500 20v3h-11v-3L3 16.500z"/>',
+  skull: '<path fill-rule="evenodd" d="M12 1.500c5.500 0 9 3.700 9 8.500 0 3.300-1.500 5.500-3.500 7v4.500h-11V17C4.500 15.500 3 13.300 3 10c0-4.800 3.500-8.500 9-8.500zM8.300 9A2.300 2.300 0 108.300 13.600 2.300 2.300 0 008.300 9zm7.400 0a2.300 2.300 0 100 4.600 2.300 2.300 0 000-4.600zM12 13.500l-1.500 3h3z"/>',
+  gate: '<path fill-rule="evenodd" d="M12 1.500c5 0 8.500 4.500 8.500 10.500S17 22.500 12 22.500 3.500 18 3.500 12 7 1.500 12 1.500zm0 3C9 4.500 6.500 7.500 6.500 12S9 19.500 12 19.500s5.500-3 5.500-7.500S15 4.500 12 4.500z"/><path d="M12 7c1.800 1.500 2.800 3 2.800 5s-1 3.500-2.800 5c-1.800-1.500-2.800-3-2.800-5s1-3.500 2.800-5z"/>',
+  alert: '<path d="M10 2h4l-.8 12h-2.400z"/><circle cx="12" cy="19" r="2.600"/>', tickm: '<path d="M3 12.500l3-3 4 4L18.500 5l3 3L10 19.500z"/>', eye: '<path fill-rule="evenodd" d="M12 5c5 0 9 3.500 11 7-2 3.500-6 7-11 7S3 15.500 1 12c2-3.500 6-7 11-7zm0 2.800a4.200 4.200 0 100 8.400 4.200 4.200 0 000-8.400z"/><circle cx="12" cy="12" r="2.200"/>',
+  who: '<circle cx="12" cy="7.500" r="5.500"/><path d="M1.500 24c0-6 4.500-9.500 10.500-9.500S22.500 18 22.500 24z"/>', bot: '<path fill-rule="evenodd" d="M11 1h2v3h5a3 3 0 013 3v9a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h5zM8.500 8.500a2 2 0 100 4 2 2 0 000-4zm7 0a2 2 0 100 4 2 2 0 000-4zM8 14.500V16h8v-1.500z"/><path d="M6 20.500h12V24H6z"/>',
   chat: '<path d="M3 4h18v12H11l-5 5v-5H3z"/>', sound: '<path d="M3 9h4l6-5v16l-6-5H3z"/><path d="M16 8c2 2 2 6 0 8M18.500 5.500c4 4 4 9 0 13" fill="none" stroke="currentColor" stroke-width="2"/>', mute: '<path d="M3 9h4l6-5v16l-6-5H3z"/><path d="M16 9l6 6M22 9l-6 6" stroke="currentColor" stroke-width="2"/>', full: '<path d="M3 3h7v3H6v4H3zM14 3h7v7h-3V6h-4zM3 14h3v4h4v3H3zM18 14h3v7h-7v-3h4z"/>', menu: '<path d="M3 5h18v3H3zM3 10.500h18v3H3zM3 16h18v3H3z"/>',
 };
-export function icon(k) { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('fill', 'currentColor'); s.setAttribute('aria-hidden', 'true'); s.innerHTML = P[k]; return s; }
+const ATTACK = { wizard: 'staff', knight: 'sword', warrior: 'warrior', archer: 'bow', healer: 'sun', assassin: 'assassin', brute: 'brute' }, SPECIAL = { wizard: 'flame', knight: 'knight', warrior: 'spin', archer: 'pierce', healer: 'heart', assassin: 'dash', brute: 'hurl' };
+export const face = (cls) => { const i = el('img'); i.src = 'faces/' + cls + '.webp'; i.alt = ''; i.draggable = false; return i; };
+export const early = CLASSES.map(face); // fetched at once, so no screen waits for them
+export function icon(k, ink) { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('fill', 'currentColor'); s.setAttribute('aria-hidden', 'true'); s.innerHTML = ink ? P[k].replaceAll('#fff', ink) : P[k]; return s; }
+const arm = (atk, sp, c) => { for (const id of ['sp', 'tsp']) { $(id).style.setProperty('--c', c); $(id).replaceChildren(icon(sp, '#1a1d2b')); } for (const id of ['tatk', 'tatk2']) $(id).replaceChildren(icon(atk, atk === 'assassin' ? null : '#1a1d2b')); };
 
 export function show(name) { for (const k of ['menu', 'lobby', 'hud']) $(k).hidden = k !== name; if (name !== 'hud') for (const k of ['vote', 'end', 'reveal', 'pause', 'offer']) $(k).hidden = true; }
 
 // Opened as localhost, the page's own address is no use to a friend: use the computer's Wi-Fi address
 export const inviteBase = (m) => (m?.lan && location.protocol === 'http:' && /^(localhost|[\d.]+)$/.test(location.hostname) ? m.lan : location.origin);
+const sat = [];
+export const CAST = CLASSES;
 export function lobby(m, pick, level) {
-  $('lcode').textContent = m.code;
+  $('lcode').textContent = m.code; const here = m.code + '|';
   $('picks').replaceChildren(...CLASSES.map((c) => {
     const owner = m.seats.findIndex((s) => s && s.cls === c), b = el('button', 'pick' + (owner === m.you ? ' mine' : ''));
     b.style.setProperty('--c', HERO_COLOR[c]);
-    b.append(icon(c), el('b', '', HEROES[c].label), el('span', '', HEROES[c].blurb), el('em', '', owner === m.you ? 'You' : owner >= 0 ? m.seats[owner].name : ''));
+    b.setAttribute('aria-label', HEROES[c].label + (owner >= 0 ? ', ' + m.seats[owner].name : '')); b.append(face(c), el('b', '', HEROES[c].label), el('em', '', owner === m.you ? 'You' : owner >= 0 ? m.seats[owner].name : ''));
     b.disabled = owner >= 0 && owner !== m.you;
     b.onclick = () => pick(owner === m.you ? null : c);
     return b;
   }));
-  const own = m.seats[m.you]?.cls; $('pickinfo').textContent = own ? HEROES[own].label + ': ' + HEROES[own].blurb : 'Pick your hero, or leave it to chance.';
-  $('seats').replaceChildren(...m.seats.map((s, i) => el('div', 'seat' + (s ? '' : ' none'), s ? s.name + (i === m.host ? ' (host)' : '') + (s.on ? '' : ' (away)') : 'Bot')));
+  const own = m.seats[m.you]?.cls; $('pickinfo').style.setProperty('--c', own ? HERO_COLOR[own] : ''); $('pickinfo').replaceChildren(...(own ? [el('b', '', HEROES[own].label + '. '), HEROES[own].blurb] : ['Tap a face to pick your hero, or leave it to chance.']));
+  $('seats').replaceChildren(...m.seats.map((s, i) => {
+    const e = el('div', 'seat' + (s ? '' : ' none') + (s && !s.on ? ' away' : '')), t = el('div'), key = here + (s ? s.name + s.cls : ''); if (s?.cls) e.style.setProperty('--c', HERO_COLOR[s.cls]);
+    t.append(el('b', '', s ? s.name : 'Empty seat'), el('small', '', !s ? 'A bot will play' : !s.on ? 'Away' : s.cls ? HEROES[s.cls].label : 'Choosing a hero...')); e.append(s?.cls ? face(s.cls) : icon(s ? 'who' : 'bot'), t);
+    if (s && i === m.you) e.append(el('em', '', 'You')); if (s && i === m.host) e.append(el('i', '', 'Host'));
+    if (s && sat[i] !== key) e.classList.add('in'); sat[i] = key; return e; // only a face that just arrived pops in
+  }));
   $('levelrow').hidden = !m.level; // a server from before this update has no levels
   $('levels').replaceChildren(...Object.entries(LEVELS).map(([k, v]) => { const b = el('button', 'level' + (k === m.level ? ' mine' : ''), v.label); b.disabled = m.host !== m.you && k !== m.level; b.setAttribute('aria-pressed', k === m.level); b.onclick = () => { if (m.host === m.you) level(k); }; return b; }));
   $('levelnote').textContent = (LEVELS[m.level]?.blurb || '') + (m.host === m.you ? '' : ' The host chooses.');
@@ -43,11 +67,29 @@ export function lobby(m, pick, level) {
   $('lnote').textContent = (n < 4 ? (m.lan && inviteBase(m) === m.lan ? 'Friends on your Wi-Fi: open ' + m.lan.slice(7) + ' and type the code. ' : 'Send the code to your friends. ') + 'Bots play the empty seats. ' : 'Everyone is here. ') + (boss ? '' : 'Waiting for ' + (m.seats[m.host]?.name || 'the host') + ' to start.');
 }
 
+// A small note: things worth knowing
+const NOTE = { good: 'tickm', bad: 'alert', evil: 'eye' };
 export function toast(text, cls = '', secs = 3.6) {
-  const t = el('div', 'toast ' + cls, text); $('toasts').append(t);
-  while ($('toasts').children.length > 3) $('toasts').firstChild.remove();
+  for (const o of [...$('toasts').children]) if (o.textContent === text) o.remove(); // the same news twice is one note
+  const t = el('div', 'toast ' + cls); t.append(icon(NOTE[cls] || 'rune', '#10152f'), el('span', '', text)); $('toasts').append(t);
+  while ($('toasts').children.length > (innerHeight < 521 ? 2 : 3)) $('toasts').firstChild.remove();
   setTimeout(() => t.remove(), secs * 1000);
 }
+// A big announcement: letters slam in one after another. One at a time; a new one waits a moment for the last to be read
+let line = [], shown = 0, hush = 0; const LEAST = 1300;
+export function shout(title, sub = '', cls = '', { face: who, icon: ic = 'alert', secs = 2.8 } = {}) {
+  line.push({ title, sub, cls, who, ic, secs }); if (line.length > 3) line.shift();
+  if (!shown) return next(); const wait = LEAST - (performance.now() - shown); clearTimeout(hush); hush = setTimeout(next, Math.max(0, wait));
+}
+function next() {
+  clearTimeout(hush); const q = line.shift(), e = $('shout'); if (!q) { shown = 0; e.hidden = true; return; }
+  const b = el('b'), pic = el('span'), box = el('div'); let n = 0; b.setAttribute('aria-label', q.title);
+  q.title.split(' ').forEach((w, i) => { const s = el('span'); s.ariaHidden = 'true'; for (const ch of w) { const c = el('i', '', ch); c.style.setProperty('--n', n++); s.append(c); } b.append(i ? ' ' : '', s); });
+  pic.append(q.who ? face(q.who) : icon(q.ic, '#10152f')); box.append(b); if (q.sub) box.append(el('small', '', q.sub));
+  const life = line.length ? LEAST / 1000 : q.secs; e.className = q.cls; e.style.setProperty('--life', life + 's'); e.replaceChildren(pic, box); e.hidden = false; e.style.animation = 'none'; void e.offsetWidth; e.style.animation = '';
+  shown = performance.now(); hush = setTimeout(next, life * 1000);
+}
+const quiet = () => { line = []; clearTimeout(hush); shown = 0; $('shout').hidden = true; };
 export function chatLine(m) {
   for (const id of ['log', 'vlog']) {
     const p = el('p', m.sys ? 'sys' : m.ghost ? 'dead' : '');
@@ -57,16 +99,18 @@ export function chatLine(m) {
     $(id).scrollTop = 1e6;
     if (id === 'log') setTimeout(() => p.remove(), 14000);
   }
+  const card = m.i >= 0 && !$('vote').hidden && $('vcards').children[m.i]; // at the vote, words come out of the speaker's face
+  if (card) { card.querySelector('.bubble')?.remove(); const b = el('span', 'bubble', m.text.length > 60 ? m.text.slice(0, 58) + '...' : m.text); card.append(b); setTimeout(() => b.remove(), 4200); }
 }
 
 let rows = [];
 export function setup(players, you) {
   const cls = players[you].cls, c = HERO_COLOR[cls];
-  rows = players.map((p) => { const r = el('div', 'mate'), d = el('div'), n = el('span', '', p.name), u = el('u'), i = el('i'); r.style.setProperty('--c', HERO_COLOR[p.cls]); u.append(i); d.append(n, u); r.append(icon(p.cls), d); return { r, i, n, name: p.name, max: HEROES[p.cls].hp }; });
+  rows = players.map((p) => { const r = el('div', 'mate'), d = el('div'), n = el('span', '', p.name), u = el('u'), i = el('i'); r.style.setProperty('--c', HERO_COLOR[p.cls]); u.append(i); d.append(n, u); r.append(face(p.cls), d); return { r, i, n, name: p.name, max: HEROES[p.cls].hp }; });
   $('team').replaceChildren(...rows.filter((_, i) => i !== you).map((x) => x.r));
   $('runes').replaceChildren(...[0, 1, 2, 3].map(() => icon('rune')));
   $('bar').querySelector('b').style.left = tune.portal_need + '%';
-  for (const id of ['sp', 'tsp']) { $(id).style.setProperty('--c', c); $(id).replaceChildren(icon(cls)); }
+  arm(ATTACK[cls], SPECIAL[cls], c); quiet();
   $('spname').textContent = 'Q  ' + HEROES[cls].special.name;
   for (const id of ['log', 'vlog', 'toasts']) $(id).replaceChildren();
   $('evil').hidden = $('offer').hidden = true; $('evil').replaceChildren(); $('task').textContent = ''; $('hud').classList.remove('hunt', 'witch'); $('boss').querySelector('span').textContent = 'The Grave King'; $('vig').style.opacity = 0; $('map').classList.remove('large');
@@ -94,11 +138,11 @@ export function update(s, you, mobile, map) {
     : s.runes < 4 ? 'Hold on: the next rune stone will wake soon' : 'Defend the portal until the time runs out');
   s.P.forEach((p, i) => { const r = rows[i]; r.i.style.width = (p[4] / r.max) * 100 + '%'; r.r.className = 'mate ' + p[5] + (s.C?.includes(i) ? ' clear' : ''); text(r.n, (W?.i === i ? 'Witch: ' : p[5] === 'safe' ? 'Safe: ' : p[5] === 'down' ? p[10] + 's ' : p[6] ? 'Rune: ' : '') + r.name); });
   const hp = P0[4]; $('hp').firstChild.style.width = (hp / me.max) * 100 + '%'; $('hp').className = hp < me.max * 0.3 ? 'low' : ''; text($('hp').lastChild, me.evil ? hp + ' (what they see)' : hp + ' / ' + me.max);
-  const cd = (me.cd / (me.cdMax || HEROES[map.cls].special.cd)) * 100; $('sp').style.setProperty('--p', cd); $('tsp').style.setProperty('--p', cd);
+  const cd = (me.cd / (me.cdMax || HEROES[map.cls].special.cd)) * 100; for (const id of ['sp', 'tsp']) { const e = $(id); e.style.setProperty('--p', cd); if (me.cd > 0.05) e.dataset.cd = Math.ceil(me.cd); else delete e.dataset.cd; }
   const k = me.act || me.hint; const slip = W && P0[5] === 'up' && W.slip[you] > 0; $('prompt').className = k || slip ? 'on' : '';
   if (slip) { text($('prompt').firstChild, 'Hold on! The portal is pulling you in'); $('prompt').querySelector('b').style.width = W.slip[you] * 100 + '%'; }
   else if (k) { text($('prompt').firstChild, (mobile ? 'Hold the hand to ' : 'Hold E to ') + (k === 'trace' && me.evil ? 'wipe the trace away' : VERB[k])); $('prompt').querySelector('b').style.width = (k === 'mend' ? s.rep : me.prog * 100) + '%'; }
-  $('tuse').classList.toggle('ready', !!k);
+  $('tuse').classList.toggle('ready', !!k); $('tuse').style.setProperty('--q', k ? (k === 'mend' ? s.rep : me.prog * 100) : 0);
 }
 
 export function offer(on, answer) {
@@ -112,10 +156,10 @@ export function offerTick(s) {
   text($('osaid'), said === 2 ? 'The darkness has no use for a ghost.' : said >= 0 ? 'Nobody can see what you chose. Keep a straight face.' : 'Answer within ' + n + (n === 1 ? ' second' : ' seconds') + '. Silence means no.');
 }
 export function chosen(forced) { $('revwhy').textContent = forced ? 'Nobody said yes, so the darkness took you' : 'You said yes, and the darkness chose you'; }
-const HUNTS = [['snare', 'Root them'], ['shades', 'Call shades'], ['blink', 'Rush ahead'], ['seal', 'Shut portal']];
+const HUNTS = [['snare', 'Root them'], ['shades', 'Call shades'], ['blink', 'Rush ahead'], ['seal', 'Shut portal'], ['soar', 'Leap and dive']];
 export function powers(e, use) {
   const box = $('evil');
-  if (box.dataset.mode !== 'hunt' || box.hidden || !box.children.length) { box.dataset.mode = 'hunt'; box.hidden = false; for (const id of ['sp', 'tsp']) { $(id).style.setProperty('--c', '#8a2be2'); $(id).replaceChildren(icon('hand')); } box.replaceChildren(el('p', '', 'Attack: claw. Q: hex'), ...HUNTS.map(([k, name], i) => { const b = el('button'); b.dataset.k = k; b.append(el('span', '', i + 1 + '  ' + name), el('span')); b.onclick = () => use(k); return b; })); }
+  if (box.dataset.mode !== 'hunt' || box.hidden || !box.children.length) { box.dataset.mode = 'hunt'; box.hidden = false; arm('claw', 'eye', '#c77dff'); box.replaceChildren(el('p', '', 'Attack: claw. Q: hex'), ...HUNTS.map(([k, name], i) => { const b = el('button'); b.dataset.k = k; b.append(el('span', '', i + 1 + '  ' + name), el('span')); b.onclick = () => use(k); return b; })); }
   for (const b of box.querySelectorAll('button')) { const cd = e.cd[b.dataset.k] || 0; b.disabled = !!cd || !!e.stun; text(b.lastChild, cd ? String(cd) : ''); }
 }
 
@@ -160,26 +204,40 @@ export function drawMap(s, world, you, view) {
   });
 }
 
+// The strip along the top: which way you face, and where things are
+const WAY = { 0: 'N', 45: 'NE', 90: 'E', 135: 'SE', 180: 'S', 225: 'SW', 270: 'W', 315: 'NW' }; let faced = 99, faceT = 0;
+export function compass(s, you, view) {
+  const now = performance.now(); if (Math.abs(view.yaw - faced) < 0.004 && now - faceT < 150) return; faced = view.yaw; faceT = now;
+  const g = $('compass').getContext('2d'), W = 720, C = W / 2, k = W / 130, head = (-view.yaw * 180) / Math.PI, at = (d) => C + ((((d - head) % 360) + 540) % 360 - 180) * k;
+  g.clearRect(0, 0, W, 56); g.textAlign = 'center'; g.lineJoin = 'round'; g.strokeStyle = 'rgba(8,10,24,.8)'; g.fillStyle = '#fff';
+  for (let d = 0; d < 360; d += 15) { const x = at(d); if (x < -30 || x > W + 30) continue; const big = WAY[d]; g.font = (big ? '900 27px ' : '700 19px ') + 'system-ui, sans-serif'; g.lineWidth = 5; g.globalAlpha = big ? 1 : 0.8; g.strokeText(big || d, x, 27); g.fillText(big || d, x, 27); g.fillRect(x - 1, 33, 2, big ? 9 : 5); }
+  g.globalAlpha = 1;
+  const mark = (x, z, c, shape) => { const X = Math.max(70, Math.min(W - 70, at((Math.atan2(x - view.x, -(z - view.z)) * 180) / Math.PI))); g.fillStyle = c; g.lineWidth = 4; g.beginPath(); if (shape) { g.moveTo(X, 34); g.lineTo(X + 8, 44); g.lineTo(X, 54); g.lineTo(X - 8, 44); g.closePath(); } else g.arc(X, 44, 8, 0, 7); g.stroke(); g.fill(); };
+  mark(0, 0, '#74e0ff'); for (const [, x, z] of s.L) mark(x, z, '#ffc857', 1); for (const e of s.E) if (e[1] === 'b') mark(e[2], e[3], '#ff4a3c');
+  s.P.forEach((p, i) => { if (i !== you && (p[5] === 'down' || s.W?.i === i)) mark(p[0], p[2], s.W?.i === i ? '#ff4be0' : '#ff6b5e', 1); });
+  g.fillStyle = '#ffc857'; g.beginPath(); g.moveTo(C - 9, 0); g.lineTo(C + 9, 0); g.lineTo(C, 9); g.closePath(); g.fill();
+}
+
 export function vote(players, you, send, say, s) {
   const F = s?.F, clear = s?.C || [];
-  $('vote').hidden = false; $('vnone').className = 'ghostbtn';
+  $('vote').hidden = false; quiet(); $('toasts').replaceChildren(); $('vnone').className = 'ghostbtn';
   const pick = (t, b) => { send(t); for (const o of [...$('vcards').children, $('vnone')]) o.classList.remove('mine'); b.classList.add('mine'); };
-  $('vcards').replaceChildren(...players.map((p, i) => { const b = el('button', 'vcard'); b.style.setProperty('--c', HERO_COLOR[p.cls]); b.append(icon(p.cls), el('b', '', i === you ? p.name + ' (you)' : p.name), ...(F ? [el('em', '', 'Mended ' + F[i][0] + '%, ' + F[i][1] + (F[i][1] === 1 ? ' rune' : ' runes')), el('em', F[i][3] >= 90 ? 'odd' : '', 'Alone for ' + mmss(F[i][3]))] : []), el('small', '', 'Deciding...')); if (clear.includes(i)) { b.classList.add('clear'); b.append(el('i', '', 'Innocent')); b.append(b.querySelector('small')); } b.disabled = i === you || clear.includes(i); b.onclick = () => pick(i, b); return b; }));
+  $('vcards').replaceChildren(...players.map((p, i) => { const b = el('button', 'vcard'); b.style.setProperty('--c', HERO_COLOR[p.cls]); b.style.setProperty('--n', i); if (s?.P[i][5] === 'ghost') b.classList.add('gone'); b.append(face(p.cls), el('b', '', i === you ? p.name + ' (you)' : p.name), ...(F ? [el('em', '', 'Mended ' + F[i][0] + '%, ' + F[i][1] + (F[i][1] === 1 ? ' rune' : ' runes')), el('em', F[i][3] >= 90 ? 'odd' : '', 'Alone for ' + mmss(F[i][3]))] : []), el('small', '', 'Deciding...')); if (clear.includes(i)) { b.classList.add('clear'); b.append(el('i', '', 'Innocent')); b.append(b.querySelector('small')); } b.disabled = i === you || clear.includes(i); b.onclick = () => pick(i, b); return b; }));
   const n = players.filter((_, i) => !clear.includes(i) && i !== you).length; $('vhint').textContent = clear.length ? 'Proven innocent: ' + clear.map((i) => (i === you ? 'you' : players[i].name)).join(' and ') + '. That leaves ' + n + ' other' + (n === 1 ? '' : 's') + '.' : 'No trace was read, so nobody is proven innocent.';
   $('vnone').onclick = () => pick(-1, $('vnone'));
   $('quick').replaceChildren(...['It was not me!', 'It was my secret mission!', 'I saw someone at the portal', 'Trust me', 'Who was missing?', ...players.filter((_, i) => i !== you && !clear.includes(i)).map((p) => 'I think it is ' + p.name)].map((t) => { const b = el('button', '', t); b.onclick = () => say(t); return b; }));
 }
-export function voteTick(s) { text($('vtime'), Math.ceil(s.left) + 's'); s.V.forEach((v, i) => { const c = $('vcards').children[i]; if (c) text(c.lastChild, v ? 'Voted' : 'Deciding...'); }); }
+export function voteTick(s) { const n = Math.ceil(s.left); text($('vtime'), n + 's'); $('vtime').className = n <= 10 ? 'late' : ''; s.V.forEach((v, i) => { const c = $('vcards').children[i]?.querySelector('small'); if (c) { text(c, v ? 'Voted' : 'Deciding...'); c.className = v ? 'done' : ''; } }); }
 
 export function end(r, players, you) {
   $('vote').hidden = $('reveal').hidden = $('pause').hidden = true; $('end').hidden = false; $('end').className = r.winner;
   const evil = r.traitor >= 0 ? players[r.traitor] : null, won = (r.winner === 'heroes') !== (r.traitor === you);
-  $('etitle').textContent = won ? (r.traitor === you ? 'The darkness wins!' : 'You escaped!') : 'You lose';
+  if (!won) $('end').classList.add('beaten'); $('etitle').textContent = won ? (r.traitor === you ? 'The darkness wins!' : 'You escaped!') : 'You lose';
   const left = r.left >= 0 ? players[r.left].name : '';
   $('ewhy').textContent = { caught: left + ' was left behind on the island. The others got away.', innocent: left + ' was innocent. The traitor walked through the portal with everyone else.', nobody: 'Nobody was left behind, so the traitor went through the portal with everyone else.', escaped: (r.safe || []).map((i) => (i === you ? 'You' : players[i].name)).join(', ').replace(/, ([^,]*)$/, ' and $1') + ' escaped the witch and left the island.' + (r.verdict === 'innocent' ? ' ' + left + ', who was innocent, had to stay.' : ''), hunted: 'The witch caught the heroes before ' + (r.verdict === 'innocent' ? 'one' : 'two') + ' could get through.' + (r.verdict === 'innocent' ? ' ' + left + ' was innocent.' : ''), destroyed: 'The portal was destroyed. Nobody leaves the island.', unfinished: 'Time ran out before the portal was ready.', dead: 'Every loyal hero has fallen.' }[r.reason];
   $('ewho').textContent = evil ? 'The traitor was ' + evil.name + ' the ' + HEROES[evil.cls].label + '.' : 'Nobody had turned yet.';
   const head = el('tr'); for (const h of ['Hero', 'Kills', 'Runes', 'Mended', 'Revives', 'Downs', 'Voted for']) head.append(el('th', '', h));
-  $('estats').replaceChildren(head, ...players.map((p, i) => { const t = el('tr', i === r.traitor ? 'evil' : ''), q = r.stats[i], x = r.votes[i]; for (const c of [p.name, q.kills, q.runes, q.mend + '%', q.revives, q.down, x === null ? '-' : x < 0 ? 'nobody' : players[x].name]) t.append(el('td', '', String(c))); return t; }));
+  $('estats').replaceChildren(head, ...players.map((p, i) => { const t = el('tr', i === r.traitor ? 'evil' : ''), q = r.stats[i], x = r.votes[i]; for (const c of [p.name, q.kills, q.runes, q.mend + '%', q.revives, q.down, x === null ? '-' : x < 0 ? 'nobody' : players[x].name]) t.append(el('td', '', String(c))); t.firstChild.prepend(face(p.cls)); return t; }));
   const them = (i) => (i === you ? 'You' : players[i].name);
   $('efacts').replaceChildren(...players.map((p, i) => { const li = el('li'), said = r.said?.[i], b = el('b', said === 1 ? 'yes' : '', said === 1 ? 'said yes to the darkness' : said === 0 ? 'refused the darkness' : 'gave no answer'), e = (r.errands?.[i] || []).map(([k, o, done]) => errand(k, o, players).toLowerCase().replace(o >= 0 ? players[o].name.toLowerCase() : '\0', o >= 0 ? players[o].name : '') + (done ? ' (done)' : ' (not done)')); li.append(them(i) + ' ', b, e.length ? '. Secret missions: ' + e.join('; ') + '.' : '.'); return li; }));
   $('efacts').hidden = !r.said || r.traitor < 0;

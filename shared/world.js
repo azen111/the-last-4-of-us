@@ -132,3 +132,40 @@ export function stepBody(p, inp, speed, world, ghost) {
     if (p.y <= g) { p.y = g; p.vy = 0; p.ground = true; }
   }
 }
+
+// The witch flies. She gathers speed and leans into turns instead of stopping dead, slips through trees and gravestones,
+// and can leap up and dive. fx, fz: her speed · run: how long she has held her line, 0 to 1 · dash, dx, dz: a rush, in
+// seconds left and its speed · soar: seconds until the next leap. F is WITCH.fly.
+export const wings = () => ({ fx: 0, fz: 0, run: 0, dash: 0, dx: 0, dz: 0, soar: 0 });
+export function flyBody(p, inp, speed, world, F) {
+  let mx = inp.mx, mz = inp.mz;
+  const len = Math.hypot(mx, mz);
+  if (len > 1) { mx /= len; mz /= len; }
+  const s = Math.sin(inp.yaw), c = Math.cos(inp.yaw), wx = mx * c - mz * s, wz = -mx * s - mz * c, go = Math.hypot(wx, wz), v = Math.hypot(p.fx, p.fz);
+  p.soar = Math.max(0, p.soar - STEP);
+  if (p.dash > 0.001) {
+    p.dash -= STEP; p.fx = p.dx; p.fz = p.dz;
+  } else {
+    const along = go < 0.1 ? 0 : v < 0.5 ? 1 : (p.fx * wx + p.fz * wz) / (v * go);
+    p.run = Math.min(1, Math.max(0, p.run + STEP * (along > 0.8 ? 1 / F.build : -2.5)));
+    const top = speed * (1 + F.run * p.run) * (p.ground ? 1 : F.soar), k = 1 - Math.exp(-STEP * (!p.ground ? F.air : go < 0.1 ? F.brake : F.gain));
+    p.fx += (wx * top - p.fx) * k; p.fz += (wz * top - p.fz) * k;
+  }
+  p.x += (p.fx + p.kx) * STEP; p.z += (p.fz + p.kz) * STEP;
+  p.kx *= 0.82; p.kz *= 0.82;
+  if (Math.abs(p.kx) + Math.abs(p.kz) < 0.05) p.kx = p.kz = 0;
+  if (p.dash <= 0.001 && p.dash !== 0) { p.dash = 0; const d = Math.hypot(p.fx, p.fz) || 1, keep = Math.min(1, speed / d); p.fx *= keep; p.fz *= keep; } // out of a rush at full flight
+  const low = p.y - height(p.x, p.z) < 2, x = p.x, z = p.z;
+  collide(p, 0.5, low ? { near: (a, b) => world.near(a, b).filter((o) => o.r > F.slip) } : OPEN);
+  const px = p.x - x, pz = p.z - z, push = Math.hypot(px, pz); // she slides along a rock instead of pressing into it
+  if (push > 0.001) { const into = (p.fx * px + p.fz * pz) / push; if (into < 0) { p.fx -= (into * px) / push; p.fz -= (into * pz) / push; } }
+  const g = height(p.x, p.z);
+  if (inp.jump && p.ground && p.soar <= 0) { p.vy = F.leap; p.ground = false; p.soar = F.again; }
+  if (p.ground) p.y = g;
+  else {
+    p.vy -= (p.vy > 0 ? F.up : F.down) * STEP;
+    p.y += p.vy * STEP;
+    if (p.y <= g) { p.y = g; p.vy = 0; p.ground = true; }
+  }
+}
+const OPEN = { near: () => [] };

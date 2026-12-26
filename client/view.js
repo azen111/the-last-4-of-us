@@ -2,14 +2,15 @@
 // Draws the island and everyone on it from plain numbers. Knows nothing about the network.
 import * as THREE from 'three';
 import { height, WALK_R, PLAZA_R, WARD_R } from '../shared/world.js';
-import { HEROES } from '../config.js';
+import { HEROES, WITCH } from '../config.js';
 import * as M from './models.js';
 import * as X from './surface.js';
 import * as R from './rig.js';
-import { Film } from './scenes.js';
+import { Film, bat } from './scenes.js';
 import { Post } from './post.js';
 
 const { lerp, ease } = R;
+const clampTo = (v, m) => Math.max(-m, Math.min(m, v));
 const turn = (a, b, t) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * t;
 const NIGHT = 0x43506b, FOG = 0.0145, SKYLIGHT = 1.0, MOONLIGHT = 2.2, PRINTS = 200;
 // What each graphics level draws. A phone starts on mid.
@@ -79,10 +80,14 @@ export class View {
     g.add(B({}), B({ side: D }), new THREE.Mesh(box, new THREE.MeshStandardMaterial({ flatShading: true })), new THREE.Mesh(box, new THREE.MeshStandardMaterial({})));
     const bare = new THREE.BufferGeometry(); bare.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 0.1, 0, 0, 0, 0.1, 0], 3)); for (const fog of [true, false]) g.add(new THREE.Mesh(bare, new THREE.MeshBasicMaterial({ fog, side: D, transparent: true, blending: add })));
     g.add(new THREE.Sprite(new THREE.SpriteMaterial({ map: this.dot, blending: add })), new THREE.Line(box, new THREE.LineBasicMaterial({ transparent: true })));
+    { const body = M.runeStone(); let skin; body.traverse((o) => { if (o.isMesh && o.geometry.attributes.surf) skin ||= o.geometry; }); // the see-through copies of a hero: ghosts, the hidden Assassin, the trail of a dash
+      if (skin) for (const recv of [true, false]) for (const cast of [true, false]) for (const blending of [THREE.NormalBlending, add]) { const o = new THREE.Mesh(skin, new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, blending })); o.receiveShadow = recv; o.castShadow = cast; g.add(o); } }
     this.hagReady = M.witch(); const clear = X.seeThrough(X.solidMaterial(), 3, 5.4); this.trash.push({ geometry: { dispose() {} }, material: clear }); for (const r of [this.hagReady.root, this.portal.root]) r.traverse((o) => { if (o.material?.vertexColors && !o.material.transparent) o.material = clear; }); // both fade out right in front of the camera g.add(this.hagReady.root);
+    { const h = this.hagReady; h.rags = this.rags(); h.bats = Array.from({ length: this.low ? 5 : 9 }, bat); h.shadow = this.onGround(new THREE.RingGeometry(0.86, 1, 40), { color: 0xb45cff });
+      h.glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.dot, color: 0xff3ce0, transparent: true, depthWrite: false, blending: add })); h.glow.position.set(0, 0.17, -0.19); h.head.add(h.glow); g.add(h.root, h.rags, h.shadow, ...h.bats); }
     this.storm.visible = this.gateSeal.visible = true; g.traverse((o) => { o.frustumCulled = false; }); g.position.set(0, 2, -6); s.add(g);
     this.cam.position.set(0, 3, 0); this.cam.lookAt(0, 2, -6); this.cam.updateMatrixWorld(); this.aimMoon({ x: 0, y: 0, z: -6 }); this.draw(s);
-    this.storm.visible = this.gateSeal.visible = false; s.remove(g); g.remove(this.hagReady.root);
+    this.storm.visible = this.gateSeal.visible = false; s.remove(g); { const h = this.hagReady; g.remove(h.root, h.rags, h.shadow, ...h.bats); }
   }
   floor(x, z) { return height(x, z) + steps(x, z); }
   /** Starts one of the short films in scenes.js */
@@ -397,21 +402,72 @@ export class View {
     for (let n = 0; n < 5; n++) { const o = this.onGround(new THREE.RingGeometry(0.95, 1, 60), { color: 0xa44cff }); this.add(o, len, (k) => { const u = (k * 2.6 + n / 5) % 1; this.lay(o, x, z, radius * (1 - u) + 0.5, 0, 0.13); o.material.opacity = Math.sin(u * Math.PI) * 0.75 * Math.min(1, (1 - k) * 6); }); }
     for (let n = 0; n < (this.low ? 24 : 50); n++) setTimeout(() => { if (!this.scene) return; const a = Math.random() * 6.3, d = 5 + Math.random() * (radius - 5), X = x + Math.cos(a) * d, Z = z + Math.sin(a) * d, y = this.floor(X, Z) + 0.3 + Math.random(); this.drawIn(X, y, Z, x + Math.cos(a) * d * 0.45, y + 0.5, z + Math.sin(a) * d * 0.45, Math.random() < 0.5 ? 0x7a1fd1 : 0xc77dff); }, Math.random() * len * 850);
   }
+  // Long rags that stream out behind her. Each is a chain of points that follows its pin on her robe.
+  rags() {
+    const N = this.low ? 5 : 8, P = 11, pos = new Float32Array(N * P * 6), col = new Float32Array(N * P * 6), ix = [], dark = new THREE.Color(0x0b0610), tip = new THREE.Color(0x5a1c86);
+    for (let n = 0; n < N; n++) for (let i = 0; i < P; i++) { const c = dark.clone().lerp(tip, (i / (P - 1)) ** 2), q = n * P * 2 + i * 2; c.toArray(col, q * 3); c.toArray(col, q * 3 + 3); if (i < P - 1) ix.push(q, q + 1, q + 2, q + 1, q + 3, q + 2); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.setIndex(ix);
+    const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide })); m.frustumCulled = false; this.trash.push(m);
+    m.chains = Array.from({ length: N }, (_, n) => { const a = Math.PI * (0.06 + (0.88 * n) / (N - 1)); return { pin: n % 3 === 1 ? new THREE.Vector3(Math.cos(a) * 0.2, 1.62, 0.13 * Math.sin(a) + 0.03) : new THREE.Vector3(Math.cos(a) * 0.62, 0.12 + (n % 2) * 0.35, Math.sin(a) * 0.5), long: 0.2 + ((n * 7) % 5) * 0.035, at: null, was: null, n }; });
+    return m;
+  }
+  trailRags(o, dt, time) {
+    const g = o.rags.geometry.attributes.position, A = new THREE.Vector3(), S = new THREE.Vector3(), W = new THREE.Vector3(), E = new THREE.Vector3(), P = 11; o.root.updateWorldMatrix(true, true); let q = 0;
+    const h = Math.min(dt, 0.05), keep = Math.exp(-2.6 * h), low = this.floor(o.root.position.x, o.root.position.z) + 0.06;
+    for (const c of o.rags.chains) {
+      (c.pin.y > 1 ? o.body : o.robe).localToWorld(A.copy(c.pin)); const len = c.long * 1.75;
+      if (!c.at || c.at[0].distanceTo(A) > 7) { c.at = Array.from({ length: P }, (_, i) => A.clone().add(new THREE.Vector3(0, -i * len * 0.5, 0))); c.was = c.at.map((v) => v.clone()); }
+      c.at[0].copy(A);
+      for (let i = 1; i < P; i++) {
+        const v = c.at[i], w = c.was[i], x = v.x, y = v.y, z = v.z, flap = Math.sin(time * 7 + c.n * 2.1 - i * 0.8) * i * 0.5;
+        v.x += (v.x - w.x) * keep + flap * h * h * 5; v.y += (v.y - w.y) * keep - 5.5 * h * h; v.z += (v.z - w.z) * keep + Math.cos(time * 6 + c.n - i * 0.7) * i * 0.5 * h * h * 5; w.set(x, y, z);
+        S.subVectors(v, c.at[i - 1]); const d = S.length(); if (d > len) v.copy(c.at[i - 1]).addScaledVector(S, len / d); if (v.y < low) v.y = low;
+      }
+      for (let i = 0; i < P; i++) {
+        const v = c.at[i]; S.subVectors(c.at[Math.min(P - 1, i + 1)], c.at[Math.max(0, i - 1)]); E.subVectors(this.cam.position, v); W.crossVectors(S, E); const l = W.length() || 1; W.multiplyScalar((0.17 * Math.sin(Math.min(1, 0.35 + i / P) * Math.PI) + 0.012) * (c.pin.y > 1 ? 1.25 : 1) / l);
+        g.setXYZ(q++, v.x - W.x, v.y - W.y, v.z - W.z); g.setXYZ(q++, v.x + W.x, v.y + W.y, v.z + W.z);
+      }
+    }
+    g.needsUpdate = true;
+  }
+  // Her bats keep up with her, each a little late, so they string out behind when she rushes
+  flock(o, dt, time, gone) {
+    const r = o.root.position;
+    o.bats.forEach((b, n) => {
+      const a = time * (1.5 + (n % 3) * 0.35) * (n % 2 ? 1 : -1) + n * 2.4, d = lerp(1.7 + (n % 4) * 0.55, 0.7, gone), x = r.x + Math.cos(a) * d, y = r.y + 1.6 + (n % 5) * 0.62 + Math.sin(time * 2.3 + n) * 0.35, z = r.z + Math.sin(a) * d, k = ease(5 + (n % 4) * 2.5 + gone * 12, dt);
+      if (b.position.distanceToSquared(r) > 400) b.position.set(x, y, z); const px = b.position.x, pz = b.position.z; b.position.x += (x - px) * k; b.position.y += (y - b.position.y) * k; b.position.z += (z - pz) * k;
+      if (Math.hypot(b.position.x - px, b.position.z - pz) > 0.004) b.rotation.y = turn(b.rotation.y, Math.atan2(px - b.position.x, pz - b.position.z), ease(10, dt));
+      const f = Math.sin(time * (17 + (n % 3) * 3) + n * 2) * 0.95; b.children[0].rotation.z = f; b.children[1].rotation.z = -f; b.scale.setScalar(1.15 + gone * 0.9);
+    });
+  }
   // ---- The witch, played by the traitor ----
   drawWitch(f, dt, time) {
-    const w = f.witch, on = w && !this.film; if (this.hag) this.hag.root.visible = !!on; if (this.beacon) this.beacon.visible = !!on; if (!on) return;
+    const w = f.witch, on = w && !this.film; if (this.hag) { const h = this.hag; h.root.visible = !!on; if (!on) for (const q of [h.rags, h.shadow, ...h.bats]) q.visible = false; } if (this.beacon) this.beacon.visible = !!on; if (!on) return;
     if (!this.hag) {
-      const o = (this.hag = this.hagReady); o.root.scale.setScalar(1.75); const t = this.tag('THE WITCH', '#ff9af2'); t.position.y = 2.75; t.scale.multiplyScalar(0.8); o.root.add(t); this.scene.add(o.root); o.tag = t; o.age = 0;
+      const o = (this.hag = this.hagReady); o.root.scale.setScalar(1.75); const t = this.tag('THE WITCH', '#ff9af2'); t.position.y = 2.75; t.scale.multiplyScalar(0.8); o.root.add(t); this.scene.add(o.root, o.rags, o.shadow, ...o.bats); o.tag = t; o.age = 0;
       this.beacon = new THREE.Group(); const ring = this.onGround(new THREE.RingGeometry(0.965, 1, 90), { color: 0x74e0ff, opacity: 0.75 }), beam = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 3.4, 60, 24, 1, true), new THREE.MeshBasicMaterial({ color: 0x8fe8ff, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false }));
       this.lay(ring, 0, 0, WARD_R, 0, 0.12); beam.position.y = 30; this.beacon.add(ring, beam); this.beacon.beam = beam; this.scene.add(this.beacon);
     }
-    const o = this.hag, p = f.players[w.i], ground = this.floor(p.x, p.z), want = o.clawT > 0 ? o.clawYaw : p.yaw; o.age += dt; o.tag.visible = w.i !== this.you;
-    o.yaw = turn(o.yaw ?? p.yaw, want, ease(12, dt)); o.slump = lerp(o.slump || 0, w.stun && !(o.laughT > 0) ? 1 : 0, ease(8, dt)); o.laughT = Math.max(0, (o.laughT || 0) - dt); o.clawT = Math.max(0, (o.clawT || 0) - dt);
-    o.root.position.set(p.x, ground + Math.max(0, p.y - height(p.x, p.z)), p.z); o.root.rotation.y = o.yaw; R.poseWitch(o, o.age, time, o.laughT > 0 ? 1 : 0.35 * (1 - o.slump));
-    const sp = dt > 0 ? Math.min(12, Math.hypot(p.x - (o.px ?? p.x), p.z - (o.pz ?? p.z)) / dt) : 0; o.px = p.x; o.pz = p.z; o.sp = lerp(o.sp || 0, sp, ease(6, dt)); o.body.rotation.x = -o.sp * 0.035 - o.slump * 0.55; o.body.position.y -= o.slump * 0.3; if (o.slump > 0.05) o.head.rotation.x -= o.slump * 0.5;
-    if (o.clawT > 0) { const k = 1 - o.clawT / o.clawLen, up = Math.min(1, k / 0.5), hit = Math.max(0, Math.min(1, (k - 0.5) / 0.16)); for (const [arm, s] of [[o.armR, 1], [o.armL, -1]]) { arm.rotation.x = lerp(1.2, 2.7, up) - hit * 1.9; arm.rotation.z = s * (0.6 - hit * 0.9); } o.elbowL.rotation.x = o.elbowR.rotation.x = 0.7 - hit * 0.5; }
-    if (Math.random() < dt * (this.low ? 12 : 26)) { const a = Math.random() * 6.3; this.rise1(p.x + Math.cos(a) * 1.2, ground + 0.2 + Math.random() * 2.5, p.z + Math.sin(a) * 1.2, Math.random() < 0.6 ? 0x7a1fd1 : 0xff5cf0, 1.4); }
-    if (w.stun && !(o.laughT > 0) && Math.random() < dt * 14) { const a = time * 5; this.rise1(p.x + Math.cos(a), ground + 4.2, p.z + Math.sin(a), 0xffe08a, 0.3); }
+    const o = this.hag, p = f.players[w.i], ground = this.floor(p.x, p.z), mine = w.i === this.you, was = o.yaw ?? p.yaw, h = Math.max(dt, 0.001); o.age += dt; o.tag.visible = !mine;
+    for (const k of ['laughT', 'clawT', 'screamT', 'smokeT']) o[k] = Math.max(0, (o[k] || 0) - dt);
+    o.yaw = turn(was, o.clawT > o.clawLen * 0.35 ? o.clawYaw : p.yaw, ease(mine ? 16 : 10, dt)); o.spin = lerp(o.spin || 0, clampTo(Math.atan2(Math.sin(o.yaw - was), Math.cos(o.yaw - was)) / h, 6), ease(9, dt));
+    const jump = Math.hypot(p.x - (o.px ?? p.x), p.z - (o.pz ?? p.z)) > 5, air = Math.max(0, p.y - height(p.x, p.z)), soft = ease(mine ? 14 : 9, dt); // how fast she really goes, smoothed: positions arrive in steps
+    if (!jump) { o.vx = lerp(o.vx || 0, (p.x - (o.px ?? p.x)) / h, soft); o.vz = lerp(o.vz || 0, (p.z - (o.pz ?? p.z)) / h, soft); o.vy = lerp(o.vy || 0, (air - (o.air || 0)) / h, soft); } o.px = p.x; o.pz = p.z; o.air = air;
+    const s = Math.sin(o.yaw), c = Math.cos(o.yaw), fwd = -o.vx * s - o.vz * c, side = o.vx * c - o.vz * s, fast = Math.hypot(o.vx, o.vz); o.sp = fast;
+    o.slump = lerp(o.slump || 0, w.stun && !o.laughT && !o.screamT ? 1 : 0, ease(7, dt)); o.laugh = lerp(o.laugh || 0, o.laughT > 0 ? 1 : 0, ease(8, dt)); o.scream = lerp(o.scream || 0, o.screamT > 0 ? 1 : 0, ease(o.screamT > 0 ? 14 : 5, dt));
+    let prey = null, pd = 1e9; f.players.forEach((q, i) => { const d = i === w.i || q.st !== 'up' ? 1e9 : Math.hypot(q.x - p.x, q.z - p.z); if (d < pd) { pd = d; prey = q; } });
+    const gaze = prey && pd < 26 ? [Math.atan2(Math.sin(Math.atan2(p.x - prey.x, p.z - prey.z) - o.yaw), Math.cos(Math.atan2(p.x - prey.x, p.z - prey.z) - o.yaw)), -Math.atan2(air + 2.2, Math.max(2, pd))] : null; o.gaze = [0, 1].map((n) => lerp(o.gaze?.[n] || 0, gaze ? gaze[n] : 0, ease(6, dt)));
+    o.alt = lerp(o.alt ?? ground, ground, air > 0.2 || jump ? 1 : ease(9, dt)); o.root.position.set(p.x, o.alt + air, p.z); o.root.rotation.y = o.yaw; // she floats over bumps instead of following each one
+    R.flyWitch(o, { fwd, side, turn: o.spin, vy: o.vy, air, slump: o.slump, laugh: o.laugh, scream: o.scream, gaze: o.gaze, chase: gaze ? Math.min(1, Math.max(0, (15 - pd) / 8)) : 0, claw: o.clawT > 0 ? { k: 1 - o.clawT / o.clawLen, n: o.clawN } : null }, dt, time);
+    const gone = (o.gone = lerp(o.gone || 0, o.smokeT > 0.04 ? 1 : 0, ease(26, dt))), rage = w.open ? 1 : 0; o.body.scale.set(1 - gone * 0.75, 1 - gone * 0.55, 1 + gone * 0.5); o.body.visible = gone < 0.8; // in a rush there is nothing left of her but smoke and bats
+    o.glow.material.opacity = (0.5 + rage * 0.35 + Math.sin(time * 7) * 0.08) * (1 - o.slump * 0.75); o.glow.scale.setScalar(0.3 + rage * 0.16 + o.scream * 0.5);
+    this.trailRags(o, dt, time); this.flock(o, dt, time, gone); o.rags.visible = true; for (const b of o.bats) b.visible = true;
+    for (const t of this.world.near(p.x, p.z)) if (t.r < 0.79 && air < 2 && Math.hypot(t.x - p.x, t.z - p.z) < t.r + 0.7 && o.through !== t) { o.through = t; this.burst(t.x, ground + 1.5, t.z, 0x7a1fd1, 14, 4, 0.26); this.burst(t.x, ground + 1.2, t.z, 0x1c0a26, 10, 3, 0.34); } // straight through the tree
+    if (gone > 0.3) for (let n = 0; n < 5; n++) this.rise1(p.x + (Math.random() - 0.5) * 1.4, o.root.position.y + 0.5 + Math.random() * 3, p.z + (Math.random() - 0.5) * 1.4, n % 2 ? 0x1c0a26 : 0x7a1fd1, 0.7);
+    if (air < 0.6 && fast > 3 && Math.random() < dt * fast * (this.low ? 1.6 : 4)) { const a = Math.random() * 6.3; this.rise1(p.x + Math.cos(a) * 0.9, ground + 0.12, p.z + Math.sin(a) * 0.9, 0xdfe9ff, 0.9); } // the snow she stirs up
+    const D = o.shadow; D.visible = air > 0.35; if (D.visible) { const T = o.vy > 0 ? 0.3 : 0.12; this.lay(D, p.x + o.vx * T, p.z + o.vz * T, WITCH.dive.r, time * 1.5, 0.13); D.material.opacity = Math.min(0.85, air * 0.4); }
+    if (Math.random() < dt * (this.low ? 12 : 26) * (1 + rage * 0.6)) { const a = Math.random() * 6.3; this.rise1(p.x + Math.cos(a) * 1.2, ground + air + 0.2 + Math.random() * 2.5, p.z + Math.sin(a) * 1.2, Math.random() < 0.6 ? 0x7a1fd1 : 0xff5cf0, 1.4); }
+    if (w.stun && !o.laughT && Math.random() < dt * 14) { const a = time * 5; this.rise1(p.x + Math.cos(a), ground + 4.2, p.z + Math.sin(a), 0xffe08a, 0.3); }
     this.beacon.beam.material.opacity = lerp(this.beacon.beam.material.opacity, w.open && !w.shut ? (0.13 + Math.sin(time * 6) * 0.03) * Math.min(1, Math.max(0.12, (this.cam.position.length() - 5) / 22)) : 0, ease(5, dt)); this.beacon.beam.visible = !!w.open; this.beacon.children[0].visible = !w.open; this.beacon.children[0].material.opacity = 0.55 + Math.sin(time * 3) * 0.2;
   }
   // The closing storm, the shut portal, and whoever is being pulled through it
@@ -439,7 +495,24 @@ export class View {
     }, len * 1000);
   }
   sealed(on) { this.ring(0, 0, 10, on ? 0xff2fd0 : 0x9ff0ff, 0.7); this.burst(0, this.floor(0, 0) + 4.4, 0, on ? 0x7a1fd1 : 0xd8fbff, 50, 10, 0.24); }
-  claw(i, yaw, wind) { const o = this.hag; if (o) { o.clawT = o.clawLen = wind * 2; o.clawYaw = yaw; } setTimeout(() => { if (!this.scene) return; for (const [t, c, w] of [[0.5, 0xff5cf0, 1], [0, 0xb45cff, 1], [-0.45, 0x7a1fd1, -1]]) this.slash(i, yaw, 4.4, c, w, t); }, wind * 900); }
+  claw(i, yaw, wind, n = 0) {
+    const o = this.hag; if (o) { o.clawT = o.clawLen = wind * 2; o.clawYaw = yaw; o.clawN = n; }
+    setTimeout(() => { // four claws, four cuts in the air
+      if (!this.scene) return; const p = this.heroes[i].root.position, C = [0xffb0f4, 0xff5cf0, 0xb45cff, 0x8a3cff];
+      if (n === 2) { for (const s of [-1, 1]) for (let k = 0; k < 3; k++) this.rend(p, yaw, 4.1 - k * 0.16, C[k], 1, Math.PI / 2, s * (0.45 + k * 0.42), 0.4); this.puff(p.x - Math.sin(yaw) * 2.4, p.z - Math.cos(yaw) * 2.4, 1.6); return; }
+      const way = n ? -1 : 1; for (let k = 0; k < 4; k++) this.rend(p, yaw, 4.4 - k * 0.14, C[k], way, way * 0.24, 0, 0.75 - k * 0.42);
+    }, wind * 900);
+  }
+  // One claw mark: a thin crescent that is cut from end to end and then fades
+  rend(p, yaw, r, color, way, tilt, side, up) {
+    const N = 26, v = [], ix = []; for (let i = 0; i <= N; i++) { const a = Math.PI * (0.14 + (0.72 * i) / N), w = 0.17 * Math.sin((i / N) * Math.PI) ** 0.8; for (const q of [r - w, r + w * 0.35]) v.push(Math.cos(a) * q, 0, -Math.sin(a) * q); if (i < N) ix.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); g.setIndex(ix); g.rotateZ(tilt); g.translate(side, 2.5 + up, 0);
+    const o = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(this.post ? (side ? 1.3 : 2.2) : 1), transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending })); o.position.set(p.x, p.y, p.z); o.rotation.y = yaw; o.frustumCulled = false;
+    this.add(o, 0.34, (k) => { o.material.opacity = 1 - k * k; const a = Math.min(1, k * 3.2), b = Math.max(0, k * 1.6 - 0.6), lo = Math.floor((way > 0 ? 1 - a : b) * N) * 6, hi = Math.ceil((way > 0 ? 1 - b : a) * N) * 6; g.setDrawRange(lo, Math.max(0, hi - lo)); });
+  }
+  soar(i) { const p = this.heroes[i].root.position; this.puff(p.x, p.z, 2.2); this.burst(p.x, p.y + 0.4, p.z, 0x7a1fd1, 22, 7, 0.24); }
+  dive(x, z, r) { const y = this.floor(x, z); this.ring(x, z, r * 1.2, 0xff5cf0, 0.45); this.ring(x, z, r * 0.8, 0x7a1fd1, 0.6); this.burst(x, y + 0.3, z, 0xe8f2ff, 26, 8, 0.24); this.burst(x, y + 0.5, z, 0x7a1fd1, 22, 9, 0.26); this.puff(x, z, 3); }
+  scream(i) { const p = this.heroes[i].root.position, o = this.hag; if (o) { o.screamT = 1.15; o.laughT = 0; } for (let n = 0; n < 3; n++) setTimeout(() => this.scene && this.ring(p.x, p.z, 9 + n * 5, n % 2 ? 0xff5cf0 : 0xb45cff, 0.7), n * 170); this.burst(p.x, p.y + 3, p.z, 0x9a3cff, 44, 12, 0.2); this.bolt = Math.max(this.bolt || 0, 1.2); }
   hex(i, x, z, r, len) {
     const p = this.heroes[i].root.position, a = new THREE.Vector3(p.x, p.y + 3.4, p.z), m = new THREE.Mesh(new THREE.IcosahedronGeometry(0.4, 1), new THREE.MeshBasicMaterial({ color: 0x1a0626 })), h = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.dot, color: 0xff4be0, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); h.scale.setScalar(3.2); m.add(h); this.mark(x, z, r, len); if (this.hag) this.hag.clawT = 0;
     this.add(m, len, (k) => { m.position.set(lerp(a.x, x, k), lerp(a.y, this.floor(x, z), k) + Math.sin(k * Math.PI) * 4, lerp(a.z, z, k)); if (Math.random() < 0.7) this.rise1(m.position.x, m.position.y, m.position.z, Math.random() < 0.5 ? 0x7a1fd1 : 0xff7af0, 0.4); });
@@ -448,7 +521,7 @@ export class View {
     this.sign(x, z, r, 0xc23cff, len + 0.4, 0.12); this.ring(x, z, r, 0xff5cf0, 0.5);
     for (const i of caught) { const p = this.heroes[i].root.position.clone(); for (let n = 0; n < 7; n++) { const a = n * 0.9, o = new THREE.Mesh(new THREE.ConeGeometry(0.09, 1.7, 5), new THREE.MeshBasicMaterial({ color: n % 2 ? 0x4a1470 : 0x7a1fd1, transparent: true })); o.rotation.set(Math.cos(a) * -0.55, 0, Math.sin(a) * 0.55); this.add(o, len, (k) => { const u = Math.min(1, k * 8) * Math.min(1, (1 - k) * 6); o.position.set(p.x + Math.sin(a) * 0.62, p.y + u * 1.4 - 0.85, p.z + Math.cos(a) * 0.62); }); } }
   }
-  blink(i, yaw, len) { const p = this.heroes[i].root.position, y = p.y; for (let n = 0; n < 9; n++) { const d = (n / 8) * len; setTimeout(() => this.scene && this.burst(p.x - Math.sin(yaw) * 0.4, y + 1.6, p.z - Math.cos(yaw) * 0.4, n % 2 ? 0x7a1fd1 : 0x1c0a26, 7, 4, 0.24), d * 22); } this.ring(p.x, p.z, 4, 0xb45cff, 0.4); }
+  blink(i, yaw, len) { if (this.hag) this.hag.smokeT = WITCH.blink.time + (i === this.you ? 0 : 0.1); const p = this.heroes[i].root.position, y = p.y; for (let n = 0; n < 9; n++) { const d = (n / 8) * len; setTimeout(() => this.scene && this.burst(p.x - Math.sin(yaw) * 0.4, y + 1.6, p.z - Math.cos(yaw) * 0.4, n % 2 ? 0x7a1fd1 : 0x1c0a26, 7, 4, 0.24), d * 22); } this.ring(p.x, p.z, 4, 0xb45cff, 0.4); }
   stagger(i) { const p = this.heroes[i].root.position; this.ring(p.x, p.z, 7, 0xffe08a, 0.6); this.burst(p.x, p.y + 3, p.z, 0xffe08a, 34, 8, 0.16); this.pillar(p.x, p.z, 1.8, 9, 0xffd27a, 0.8); }
   through(i) { const p = this.heroes[i].root.position; this.pillar(0, 0, 3.4, 18, 0x9ff0ff, 1.2); this.ring(p.x, p.z, 8, 0x9ff0ff, 0.8); this.burst(p.x, p.y + 1.2, p.z, 0xd8fbff, 40, 8, 0.18); }
   quake(x, z, r) { const y = this.floor(x, z); this.ring(x, z, r * 1.25, 0xb45cff, 0.55); this.burst(x, y + 0.3, z, 0x8a3cd6, 26, 9, 0.3); this.burst(x, y + 0.2, z, 0xe8f2ff, 14, 5, 0.2); this.puff(x, z, 2.6); for (let i = 0; i < 9; i++) { const a = i * 0.7 + x, d = r * (0.35 + (i % 3) * 0.22), o = new THREE.Mesh(new THREE.ConeGeometry(0.2, 1.3 + (i % 3) * 0.4, 5), new THREE.MeshStandardMaterial({ color: i % 2 ? 0x3d1f52 : 0xb8ac8c, roughness: 0.6, flatShading: true })); o.position.set(x + Math.cos(a) * d, y, z + Math.sin(a) * d); o.rotation.set(Math.sin(a) * 0.4, 0, -Math.cos(a) * 0.4); this.add(o, 1.5, (k) => { o.position.y = y + 0.35 - Math.max(0, k - 0.55) * 4 - (1 - Math.min(1, k * 14)) * 1.6; }); } }
@@ -638,8 +711,9 @@ export class View {
     const x = px - fx * cp * dist, z = pz - fz * cp * dist;
     this.cam.position.set(x, Math.max(py + Math.sin(pitch) * dist, height(x, z) + 0.5), z);
     if (!film && f.shake > 0) this.cam.position.add(new THREE.Vector3((Math.random() - 0.5) * f.shake, (Math.random() - 0.5) * f.shake, 0));
-    const wide = (this.fov || 62) + (film ? 0 : witch ? 5 + (this.fear || 0) * 7 : 0); if (Math.abs(this.cam.fov - wide) > 0.05) { this.cam.fov = film ? this.cam.fov : lerp(this.cam.fov, wide, ease(3, dt)); this.cam.updateProjectionMatrix(); } // a wider view feels faster
+    const wide = (this.fov || 62) + (film ? 0 : witch ? 5 + (this.fear || 0) * 7 + (mine && this.hag ? Math.min(13, Math.max(0, (this.hag.sp || 0) - 4) * 1.5) : 0) : 0); if (Math.abs(this.cam.fov - wide) > 0.05) { this.cam.fov = film ? this.cam.fov : lerp(this.cam.fov, wide, ease(3, dt)); this.cam.updateProjectionMatrix(); } // a wider view feels faster
     this.cam.lookAt(px + fx * 6, py - Math.sin(pitch) * 6, pz + fz * 6);
+    if (mine && this.hag?.f?.bank && !film) this.cam.rotateZ(this.hag.f.bank * 0.14); // the picture leans with her
     if (film) film.camera(this.cam, f.shake);
     if (film) this.mine.position.set(eye.x + (this.cam.position.x - eye.x) * 0.3, eye.y + 2.6, eye.z + (this.cam.position.z - eye.z) * 0.3); else this.mine.position.set(me.x - fx, me.y + 2.8, me.z - fz);
     this.mine.intensity = film ? 16 * (1 - this.gloom * 0.6) : me.light ? 30 : 6; this.mine.distance = film ? 15 : me.light ? 24 : me.cls === 'archer' ? 19 : 13;
@@ -687,7 +761,7 @@ export class View {
     const l = new THREE.DirectionalLight(0xfff2e0, 3.2); l.position.set(-6, 9, 9); l.castShadow = true; l.shadow.mapSize.set(2048, 2048); Object.assign(l.shadow.camera, { left: -13, right: 13, top: 8, bottom: -6 }); l.shadow.normalBias = 0.03; s.add(l);
     const rim = new THREE.DirectionalLight(0x86a8ff, 2.2); rim.position.set(5, 6, -9); s.add(rim);
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(90, 40).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ color: 0x3a3f4a })); floor.receiveShadow = true; s.add(floor);
-    const only = q.get('who')?.split(','), all = [...Object.keys(HEROES), 'z', 'c', 's', 'b', 'w'].filter((k) => !only || only.includes(k)), N = act ? Number(q.get('n') || 8) : all.length, gap = Number(q.get('gap') || (act ? 1.9 : 2.1)), face = Math.PI + Number(q.get('turn') || 0.45);
+    const only = (q.get('face') || q.get('who'))?.split(','), all = [...Object.keys(HEROES), 'z', 'c', 's', 'b', 'w'].filter((k) => !only || only.includes(k)), N = act ? Number(q.get('n') || 8) : all.length, gap = Number(q.get('gap') || (act ? 1.9 : 2.1)), face = Math.PI + Number(q.get('turn') || 0.45);
     for (let i = 0; i < N; i++) {
       const k = act ? all[0] : all[i], big = k === 'b' || k === 'w', x = (i - (N - 1) / 2) * gap, o = HEROES[k] ? M.hero(k) : k === 'w' ? M.witch() : M.enemy(k); s.add(o.root);
       if (HEROES[k]) {
@@ -703,9 +777,16 @@ export class View {
         o.root.position.x = x; o.root.position.z = 0;
       } else if (k === 'b') { const e = { x: 0, z: 0, y: 0, yaw: face }; o.age = 1; if (act) o.do = { k: act, t: 0, len: 3, hit: 1.15 }; for (let t = 0; t < (act ? (i / N) * 2.2 : 0.1); t += 1 / 60) R.poseKing(o, e, 1 / 60, t); if (!act) R.poseKing(o, e, 1 / 60, 1); o.root.position.x = x; } else if (k === 'w') { R.poseWitch(o, 3, 1.2, 1); o.root.position.x = x; o.root.rotation.y = face; o.root.scale.setScalar(1.5); }
       else { o.root.position.x = x; o.root.rotation.y = face; if (k === 'z') { o.armL.rotation.x = 1.3; o.armR.rotation.x = 1.1; } if (k === 's') o.armL.rotation.x = o.armR.rotation.x = 0.7; }
-      if (!act) { const t = this.tag(names[k] || HEROES[k].label, '#ffffff'); t.position.set(x, -0.3, big ? 2.6 : 1.6); t.scale.set(2.4, 0.48, 1); s.add(t); }
+      if (!act && !q.get('zoom') && !q.get('face')) { const t = this.tag(names[k] || HEROES[k].label, '#ffffff'); t.position.set(x, -0.3, big ? 2.6 : 1.6); t.scale.set(2.4, 0.48, 1); s.add(t); }
     }
     const tall = all.some((k) => k === 'b') ? 5.6 : 2.6; this.cam.fov = 38; this.cam.position.set(0, tall * 0.7, Math.max(tall * 2.2, (N * gap * 1.05) / this.cam.aspect / 0.68)); this.cam.updateProjectionMatrix(); this.cam.lookAt(0, tall * 0.42, 0);
+    if (q.get('zoom')) { const y = Number(q.get('zoom')), far = Number(q.get('far') || 5); this.cam.fov = 12; this.cam.position.set(0, y + 0.05, far); this.cam.updateProjectionMatrix(); this.cam.lookAt(0, y, 0); } // close to the faces
+    if (q.get('face')) { // a portrait for the lobby and the vote. public/faces holds pictures of these: take them again after changing a face
+      const k = q.get('face'), big = k === 'brute', c = document.createElement('canvas'), g = (c.width = c.height = 256, c.getContext('2d')), glow = g.createRadialGradient(128, 118, 10, 128, 128, 180), tint = new THREE.Color(M.HERO_COLOR[k]);
+      glow.addColorStop(0, '#' + tint.clone().multiplyScalar(0.62).getHexString()); glow.addColorStop(1, '#' + tint.clone().multiplyScalar(0.1).getHexString()); g.fillStyle = glow; g.fillRect(0, 0, 256, 256); s.background = new THREE.CanvasTexture(c); s.background.colorSpace = THREE.SRGBColorSpace; floor.visible = false; l.position.set(-3, 2.6, 9); l.intensity = 3.3;
+      s.traverse((o) => { if (o.userData.weapon) o.visible = false; }); const y = { wizard: 2.02, knight: 2.0, warrior: 1.98, archer: 1.96, healer: 1.96, assassin: 1.95 }[k] ?? 2.46, high = { wizard: 0.74, warrior: 0.78, brute: 0.86 }[k] ?? 0.62;
+      this.cam.fov = 12; this.cam.position.set(0, y + 0.06, high / 2 / Math.tan((6 * Math.PI) / 180) + (big ? 0.5 : 0)); this.cam.updateProjectionMatrix(); this.cam.lookAt(0, y, 0);
+    }
     this.draw(s);
   }
 }
