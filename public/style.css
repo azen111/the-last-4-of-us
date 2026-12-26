@@ -35,7 +35,7 @@ body.mobile .touch { display: block; } body.mobile .desk { display: none; }
 .codeline { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px; }
 .codeline small { display: block; color: var(--soft); font-size: 14px; }
 .codeline strong { font-size: 44px; letter-spacing: 9px; line-height: 1; color: var(--gold); user-select: text; -webkit-user-select: text; }
-#picks { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+#picks { display: grid; grid-template-columns: repeat(8, 1fr); gap: 10px; } .pick { grid-column: span 2; min-width: 0; } .pick:nth-child(5) { grid-column: 2 / span 2; } /* four, then three in the middle */
 #pickinfo { display: none; margin: 9px 2px 0; font-size: 14px; }
 .pick { text-align: left; padding: 12px; background: #1b2250; border: 3px solid transparent; box-shadow: none; display: flex; flex-direction: column; gap: 3px; border-radius: 16px; }
 .pick svg { width: 38px; height: 38px; color: var(--c); }
@@ -160,13 +160,13 @@ body:has(#reveal:not([hidden])) :is(#toasts, #top, #evil, #team, #goal) { visibi
 }
 #lobby .row { position: sticky; bottom: -14px; background: #141a38; margin: 0 -8px; padding: 8px 8px 10px; border-radius: 14px; }
 @media (min-width: 621px) and (min-height: 521px) { .pick { padding: 10px 14px; position: relative; } .pick svg { position: absolute; top: 9px; right: 10px; width: 32px; height: 32px; } .pick em { min-height: 0; } }
-/* Phones: six small cards, and one line about the hero you picked */
+/* Phones: small cards, and one line about the hero you picked */
 @media (max-width: 620px), (max-height: 520px) {
   #lobby .pick { align-items: center; text-align: center; padding: 9px 4px 7px; gap: 1px; } #lobby .pick svg { position: static; width: 34px; height: 34px; } #lobby .pick span { display: none; } #lobby .pick b { font-size: 15px; } #lobby .pick em { min-height: 18px; font-size: 13px; line-height: 18px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #pickinfo { display: block; }
 }
-@media (max-height: 520px) and (min-width: 621px) { #picks { grid-template-columns: repeat(6, 1fr); gap: 7px; } #seats { margin: 8px 0; } }
-#boss { margin-top: 6px; font-size: 14px; } #boss span { color: #bfeaff; } #boss i { display: block; height: 11px; margin-top: 3px; border-radius: 6px; background: rgba(8, 11, 30, .8); border: 1px solid #6fb8dc; overflow: hidden; } #boss b { display: block; height: 100%; background: linear-gradient(90deg, #4aa8e0, #d8f6ff); transition: width .2s; }
+@media (max-height: 520px) and (min-width: 621px) { #picks { grid-template-columns: repeat(7, 1fr); gap: 6px; } #picks .pick { grid-column: auto; } #seats { margin: 8px 0; } }
+#boss { margin-top: 6px; font-size: 14px; } #boss span { color: #dcb2ff; } #boss i { display: block; height: 11px; margin-top: 3px; border-radius: 6px; background: rgba(8, 11, 30, .8); border: 1px solid #9a5ccf; overflow: hidden; } #boss b { display: block; height: 100%; background: linear-gradient(90deg, #6a1fc0, #d58cff); transition: width .2s; }
 #hud.king #toasts { top: calc(206px + var(--t)); }
 #film { position: fixed; inset: 0; z-index: 15; pointer-events: none; }
 #film::before, #film::after { content: ''; position: absolute; left: 0; right: 0; height: 9vh; background: #04050c; animation: bar .5s; } #film::before { top: 0; } #film::after { bottom: 0; }
@@ -182,3 +182,24 @@ body.film #hud { visibility: hidden; }
 @media (prefers-reduced-motion: reduce) { #film::before, #film::after { animation: none; } }
 @media (max-width: 620px) { #estats td, #estats th { padding: 4px 4px; } #estats { font-size: 13px; } }
 @media (orientation: landscape) and (max-height: 500px) { #goal { white-space: nowrap; margin-left: -80px; margin-right: -80px; text-align: center; } }
+
+/* Clues */
+#vhint { display: block; margin-top: 3px; font-size: 15px; color: var(--good); }
+.vcard em { font-style: normal; font-size: 13px; color: var(--soft); font-weight: 500; } .vcard em.odd { color: #ffb86b; }
+.vcard i { font-style: normal; font-size: 14px; font-weight: 700; color: #0b1a2c; background: var(--good); border-radius: 8px; padding: 1px 9px; } .vcard.clear { opacity: .8; }
+.mate.clear { box-shadow: inset 0 0 0 2px var(--good); } .mate.clear::after { content: '\2713'; color: var(--good); font-weight: 700; font-size: 17px; }
+
+/* The Offer, secret missions and the Witch Hunt */
+#offer { position: fixed; inset: 0; z-index: 25; display: grid; place-items: center; text-align: center; padding: 18px; overflow: auto; background: radial-gradient(ellipse at center, rgba(46, 8, 78, .8) 0%, rgba(8, 2, 16, .97) 72%); animation: fade .5s; }
+#offer > div { width: min(560px, 100%); } #offer h2 { font-size: clamp(44px, 11vw, 84px); margin: 8px 0 12px; color: #eccfff; text-shadow: 0 0 34px #a83cff; animation: breathe 2.4s ease-in-out infinite; } #offer p { margin: 0 0 16px; color: #d3b6ea; font-size: 17px; }
+@keyframes breathe { 50% { text-shadow: 0 0 70px #d05cff; transform: scale(1.03); } }
+#obtns { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 14px; } #obtns button { padding: 16px 10px; font-size: 18px; font-weight: 700; } #oyes { background: #7a28c4; box-shadow: 0 5px 0 #46107a; } #ono { background: #2f6fae; box-shadow: 0 5px 0 #1b4470; } #obtns .mine { opacity: 1; outline: 4px solid #fff; }
+#task { font-size: 14px; margin: 5px auto 0; color: #ecd0ff; background: rgba(74, 18, 120, .78); border-radius: 9px; padding: 3px 10px; width: max-content; max-width: min(92vw, 420px); position: relative; left: 50%; transform: translateX(-50%); }
+#top:has(#task:not(:empty)) ~ #toasts { margin-top: 26px; } #task:empty { display: none; }
+#hud.hunt :is(#bar, #runes, #task) { display: none; } #hud.hunt #goal { font-size: 19px; font-weight: 700; } #hud.hunt #clock { color: #ff9af2; } #hud.witch #self { display: none; }
+.mate.safe { box-shadow: inset 0 0 0 2px var(--rune); }
+#efacts { list-style: none; padding: 0; margin: 4px 0 12px; font-size: 15px; font-weight: 500; display: grid; gap: 4px; } #efacts b { color: var(--good); } #efacts b.yes { color: #d79bff; }
+@media (max-width: 620px) { #obtns { grid-template-columns: 1fr; } #task { position: fixed; top: calc(190px + var(--t)); left: 50%; margin: 0; } #toasts { top: calc(226px + var(--t)); } #hud.hunt #goal { font-size: 17px; } }
+@media (max-height: 520px) and (min-width: 621px) { #offer h2 { font-size: 46px; margin: 2px 0 6px; } #offer p { font-size: 15px; margin-bottom: 10px; } #obtns button { padding: 12px 10px; } #task { font-size: 13px; } #hud.hunt #goal { font-size: 16px; } }
+@media (prefers-reduced-motion: reduce) { #offer, #offer h2 { animation: none; } }
+body:has(#offer:not([hidden])) #hud { visibility: hidden; }

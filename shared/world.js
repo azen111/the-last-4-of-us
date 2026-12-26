@@ -102,6 +102,10 @@ export function collide(o, rad, world) {
 }
 export const blocked = (x, z, world) => world.near(x, z).some((c) => c.r > 0.4 && (x - c.x) ** 2 + (z - c.z) ** 2 < c.r * c.r);
 
+// The open portal's light burns the witch: she cannot come nearer than this.
+export const WARD_R = 11;
+export function ward(p) { const d = Math.hypot(p.x, p.z) || 0.01; if (d < WARD_R) { p.x *= WARD_R / d; p.z *= WARD_R / d; p.y = Math.max(p.y, height(p.x, p.z)); } }
+
 // One movement step. The browser runs this ahead of the server for the player's own hero, so
 // both must run exactly the same code. yaw 0 looks toward -z.
 export function stepBody(p, inp, speed, world, ghost) {

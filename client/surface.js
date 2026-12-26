@@ -5,6 +5,17 @@ import * as THREE from 'three';
 import { height, PLAZA_R } from '../shared/world.js';
 
 export const MOON = new THREE.Vector3(-22, 34, -30).normalize();
+// Without this, three.js draws every see-through two-sided shape twice and looks its shader up again each time
+Object.defineProperty(THREE.Material.prototype, 'forceSinglePass', { get: () => true, set() {} });
+// Mist lies low and thick, thins out higher up, and glows a little toward the moon
+const C = THREE.ShaderChunk, md = MOON.toArray().map((n) => n.toFixed(4)).join(', ');
+C.fog_pars_vertex = '#ifdef USE_FOG\n varying vec3 vFogW;\n#endif';
+C.fog_vertex = '#ifdef USE_FOG\n vFogW = mvPosition.xyz * mat3(viewMatrix);\n#endif';
+C.fog_pars_fragment = '#ifdef USE_FOG\n uniform vec3 fogColor; varying vec3 vFogW; uniform float fogDensity;\n#endif';
+C.fog_fragment = `#ifdef USE_FOG
+  float fogL = length(vFogW), fogD = fogDensity * fogL * (0.74 + 0.62 * exp(-max(cameraPosition.y + vFogW.y, 0.0) * 0.24));
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor * (0.94 + 0.8 * pow(max(dot(vFogW / max(fogL, 0.01), vec3(${md})), 0.0), 5.0)), 1.0 - exp(-fogD * fogD));
+#endif`;
 const time = { value: 0 };
 export const tick = (t) => { time.value = t; };
 
@@ -71,8 +82,11 @@ if (smoothstep(${gone.toFixed(1)}, ${whole.toFixed(1)}, vNear) < fract(52.982918
 /** Figures and props. Each vertex carries its colour and `surf`: roughness, metal, grain. Grain of 1 is
  *  old stone, which always catches snow. With `snowy`, everything facing the sky does. */
 export const solidMaterial = (more = {}, snowy = false) => patch(base({ vertexColors: true, side: THREE.DoubleSide, ...more }), 'solid' + snowy, {
-  '#include <common>': '#include <common>\nattribute vec3 surf; varying vec3 vP, vS, vO, vW;',
+  '#include <common>': '#include <common>\nattribute vec3 surf; varying vec3 vP, vS, vO, vW;' + (snowy ? 'uniform float uT;' : ''),
   '#include <begin_vertex>': `#include <begin_vertex>
+    ${snowy ? `#ifdef USE_INSTANCING // the wind leans on tall trees
+      float gust = instanceMatrix[3].x * 0.13 + instanceMatrix[3].z * 0.09; transformed.xz += vec2(sin(uT * 1.1 + gust) + 0.4 * sin(uT * 2.7 + gust * 3.0), 0.6 * cos(uT * 0.9 + gust)) * position.y * position.y * 0.0022;
+    #endif` : ''}
     vP = position; vS = surf; vO = normal; vW = normal;
     #ifdef USE_INSTANCING
       vP += instanceMatrix[3].xyz * 0.37; vW = mat3(instanceMatrix) * vW;
@@ -206,7 +220,10 @@ export function snowfall(count) {
         gl_PointSize = clamp((0.035 + r * 0.045) * uH / max(-v.z, 0.1), 1.5, uH * 0.014);
         vA = smoothstep(0.8, 2.5, -v.z) * (1.0 - smoothstep(9.0, 15.0, -v.z)); }`,
     fragmentShader: `uniform float uDim; varying float vA;
-      void main() { float a = smoothstep(0.5, 0.12, length(gl_PointCoord - 0.5)) * vA * 0.75; gl_FragColor = vec4(vec3(0.74, 0.82, 0.95) * (1.0 - uDim * 0.65), a); }`,
+      void main() { float a = smoothstep(0.5, 0.12, length(gl_PointCoord - 0.5)) * vA * 0.75; gl_FragColor = vec4(vec3(0.55, 0.68, 0.95) * (1.0 - uDim * 0.65), a);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
   });
   const o = new THREE.Points(g, m); o.frustumCulled = false; o.renderOrder = 5;
   return o;
@@ -251,6 +268,24 @@ export function sky() {
         #include <colorspace_fragment>
       }`,
   });
-  const o = new THREE.Mesh(new THREE.SphereGeometry(380, 32, 20), m); o.frustumCulled = false; o.renderOrder = -1;
+  const o = new THREE.Mesh(new THREE.SphereGeometry(380, 32, 20), m); o.frustumCulled = false; o.renderOrder = 2; // after everything solid, so hidden sky costs nothing
   return o;
+}
+
+/** The storm that closes in during the Witch Hunt: a wall of churning violet cloud with light inside it. */
+export function storm() {
+  const m = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false, uniforms: { tN: { value: noise() }, uT: time, uR: { value: 80 }, uA: { value: 0 }, uB: { value: 0 } },
+    vertexShader: 'varying float vA, vH, vZ; void main() { vA = uv.x; vH = uv.y; vec4 p = modelViewMatrix * vec4(position, 1.0); vZ = -p.z; gl_Position = projectionMatrix * p; }',
+    fragmentShader: `uniform sampler2D tN; uniform float uT, uR, uA, uB; varying float vA, vH, vZ;
+      void main() { float a = vA, w = 10.0; vec2 p = vec2(a * w - uT * 0.05, vH * 1.1 - uT * 0.05);
+        float n = texture2D(tN, p * vec2(1.0, 0.55)).r * 0.6 + texture2D(tN, p * vec2(3.0, 1.6) + uT * 0.03).b * 0.4, up = pow(clamp(1.0 - vH, 0.0, 1.0), 1.3);
+        float body = smoothstep(0.30, 0.72, n * 0.75 + up * 0.55), vein = pow(clamp(1.0 - abs(texture2D(tN, p * vec2(2.0, 0.7) - uT * 0.04).r - 0.5) * 2.0, 0.0, 1.0), 26.0);
+        vec3 c = mix(vec3(0.012, 0.004, 0.022), vec3(0.16, 0.03, 0.30), n * n * 1.5) + vec3(0.95, 0.25, 1.5) * vein * (0.35 + 0.5 * sin(uT * 7.0 + a * 60.0)) * body + vec3(1.2, 0.25, 1.8) * pow(max(0.0, 1.0 - vH * 13.0), 2.0) + vec3(0.7, 0.5, 1.0) * uB * n;
+        gl_FragColor = vec4(c, body * uA * (0.35 + 0.6 * up) * smoothstep(1.0, 0.7, vH) * smoothstep(0.5, 4.0, vZ));
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+  const o = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 96, 1, true), m); o.frustumCulled = false; o.renderOrder = 4; return o;
 }

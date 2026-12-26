@@ -11,6 +11,23 @@ globalThis.CONFIG = {
   match_len: v(600, 60, 1200, 10), // when the portal must be ready and the vote starts
   traitor_at: v(300, 10, 900, 10), // when one hero secretly turns
   vote_len: v(50, 10, 120, 5),
+
+  // The Offer: at traitor_at the island stops and everyone answers in secret
+  offer_len: v(12, 1, 30, 1),
+  offer_bot: v(0.3, 0, 1, 0.05), // how often a bot says yes
+
+  // Secret errands, two for each hero. SECRETS below has the list
+  secret1_at: v(315, 0, 900, 5),
+  secret2_at: v(430, 0, 900, 5),
+  secret_quick: v(0.75, 0.3, 1, 0.05), // each one done: the special comes back this much sooner
+
+  // The Witch Hunt, after the vote. WITCH below has her attacks
+  change_len: v(7.5, 1, 15, 0.5), // the short scene where the traitor changes
+  hunt_len: v(60, 10, 180, 5),
+  hunt_open: v(25, 5, 120, 5), // seconds left when the portal opens
+  hunt_from: v(58, 20, 90, 2), // how far off the heroes are thrown, in metres
+  hunt_need: v(2, 1, 3, 1), // how many must get through; one is enough if an innocent was left behind
+  hunt_revive: v(2, 0.5, 5, 0.5),
   rally_len: v(8, 1, 15, 0.5), // the heroes gather before the vote
 
   // Runes and portal
@@ -53,7 +70,13 @@ globalThis.CONFIG = {
   crawler_at: v(110, 0, 600, 10),
   shade_at: v(230, 0, 600, 10),
 
-  // The Frost King
+  // Clues: dark magic leaves a trace where it was used. Reading traces proves heroes innocent, two at most
+  trace_delay: v(35, 0, 120, 5), // about how long after the magic the trace shows, so nobody is caught standing on it
+  trace_life: v(80, 10, 300, 10),
+  trace_time: v(2.5, 0.5, 10, 0.5), // reading one. The traitor can wipe it away instead
+  trace_need: v(3, 1, 10, 1), // the first hero to read this many is proven innocent. Nobody else ever is
+
+  // The Grave King
   boss_left: v(120, 5, 600, 5), // comes with this many seconds to go
   boss_gnaw: v(2, 0, 15, 0.5), // percent the portal loses for each of its blows
   boss_gift: v(15, 0, 50, 5), // percent mended when it falls
@@ -63,8 +86,47 @@ export const ENEMIES = {
   zombie: { hp: 42, speed: 3.5, dmg: 15, reach: 1.9, windup: 0.45, cd: 1.3, r: 0.55 },
   crawler: { hp: 22, speed: 6.8, dmg: 10, reach: 1.6, windup: 0.22, cd: 0.9, r: 0.5 },
   shade: { hp: 58, speed: 4.8, dmg: 24, reach: 2.2, windup: 0.6, cd: 1.7, r: 0.55 },
-  // slam: how wide its fists hit. hurl: a boulder thrown at somebody `min` to `max` metres away
-  boss: { hp: 2000, speed: 3.1, dmg: 36, reach: 5.2, windup: 1.15, cd: 1.5, r: 1.6, slam: 4.4, push: 15, hurl: { every: 8, windup: 1.5, r: 3, dmg: 26, min: 8, max: 42 } },
+  // slam: how wide its fists hit. The rest is dark magic, each used again after `every` seconds:
+  //   orbs: a curse at up to `count` heroes at once, `gap` seconds apart · wave: a ring along the ground, to be jumped over
+  //   grip: drags everyone within `radius` in at `pull` metres a second, then smashes the ground `r` metres round itself
+  //   rage: below this share of its health it moves `speed` times as fast and rests `quick` times as long
+  boss: {
+    hp: 2300, speed: 3.3, dmg: 40, reach: 5.2, windup: 1.05, cd: 1.3, r: 1.6, slam: 4.6, push: 15,
+    orbs: { every: 9, windup: 1.4, gap: 0.3, r: 2.8, dmg: 28, min: 6, max: 42, count: 3 },
+    wave: { every: 13, windup: 1, speed: 11, reach: 24, dmg: 26, near: 20, clear: 0.5 },
+    grip: { every: 18, windup: 1.7, radius: 15, pull: 4.2, r: 6, dmg: 48 },
+    rage: { below: 0.4, speed: 1.3, quick: 0.65 },
+  },
+};
+
+// Errands that make an honest hero look guilty. need: seconds of it, or how many times. time: seconds holding the button
+export const SECRETS = {
+  alone: { need: 35, text: 'Stay far away from everyone' },
+  stalk: { need: 20, text: 'Follow {n} closely' },
+  lurk: { need: 12, text: 'Be the only one at the portal' },
+  kneel: { need: 1, time: 5, text: 'Kneel at a shrine that is already open' },
+  scratch: { need: 1, time: 3, text: 'Scratch a false trace in the snow, far from the portal' },
+  leave: { need: 1, text: 'Drop a rune stone in the wild' },
+};
+
+// The witch, played by the traitor. poise: damage that staggers her for `stagger` seconds, then nothing does for `immune` more.
+//   dazed: how long she stands still at the start · speed: metres a second. Both depend on how the vote went
+export const WITCH = {
+  poise: 125, alone: 0.45, mend: 5, stagger: 3, immune: 4, // alone: how much of it she has against only two heroes
+  dazed: { caught: 6, other: 4.5 }, speed: { caught: 6.7, nobody: 6.9, innocent: 6.3 },
+  gloat: 2.6, // she stops to laugh over a fallen hero
+  fear: { len: 1.8, speed: 1.35 }, // whoever she claws runs faster for a moment
+  claw: { reach: 4.4, arc: 1.05, dmg: 40, windup: 0.35, cd: 1.8, push: 12 },
+  hex: { range: 28, r: 3.2, dmg: 34, windup: 0.95, cd: 5 },
+  snare: { radius: 11, len: 1.2, cd: 15 },
+  shades: { count: 2, cd: 18 },
+  blink: { len: 13, cd: 7 },
+  seal: { len: 4, cd: 17 }, // shuts the open portal. Staggering her breaks it
+  rage: { speed: 1.08, quick: 1.35 }, // from the moment the portal opens: faster, and her powers come back sooner
+  hold: 1.8, // seconds a hero must stand in the portal's light. Her claws send them back to the start
+  storm: { from: 84, open: 42, end: 24, dmg: 7 }, // it closes in on the portal. dmg: health a second for heroes outside
+  bolts: { every: 1.5, reach: 24, r: 2.6, dmg: 13, windup: 1.15 }, // lightning round the open portal
+  last: { speed: 1.12, quick: 2 }, // the last hero standing runs faster, and their special comes back faster
 };
 
 // The host picks one in the room. Numbers multiply the values above, except where it says otherwise.
@@ -115,6 +177,14 @@ export const HEROES = {
     attack: { type: 'melee', dmg: 14, cd: 0.36, reach: 2.9, arc: 1.1, push: 2 },
     special: { name: 'Shadow Dash', cd: 8, dmg: 50, len: 8.5, width: 1.9, hide: 2.5, wind: 0.12 },
     blurb: 'Two quick daggers. Shadow Dash cuts through a crowd, then monsters lose sight of you.',
+  },
+  brute: {
+    label: 'Brute', hp: 190, speed: 5.4, color: 0xd0a070,
+    // every third blow is a two-fisted smash: everything in `radius` round the fists is hit and knocked down for `floor` seconds
+    attack: { type: 'melee', dmg: 26, cd: 0.9, reach: 3.1, arc: 1.15, push: 8, smash: { every: 3, dmg: 40, radius: 3.4, ahead: 1.9, push: 9, floor: 0.9 } },
+    // grabs the nearest monster within `grab`, or rips ice from the ground; it lands `throw` metres ahead, or on whoever is aimed at within `range`
+    special: { name: 'Monster Throw', cd: 9, dmg: 50, radius: 3.6, grab: 4.2, range: 16, throw: 10, push: 7, floor: 1.7, speed: 24, wind: 0.75 },
+    blurb: 'Slow, huge and hard to stop. Monster Throw hurls a monster into the others and knocks them down.',
   },
 };
 export const CLASSES = Object.keys(HEROES);

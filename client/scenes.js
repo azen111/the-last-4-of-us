@@ -11,13 +11,14 @@ const spot = (out, side = 0) => ({ x: DX * out + SX * side, z: DZ * out + SZ * s
 const toward = (a, b) => Math.atan2(-(b.x - a.x), -(b.z - a.z));
 const OUTWARD = Math.atan2(-DX, -DZ), INWARD = OUTWARD + Math.PI;
 const over = (t, a, b) => soft((t - a) / (b - a));
-const LEN = { rally: 8, won: 9.2, lost: 9 };
+const LEN = { rally: 8, won: 9.2, lost: 9, turn: 60 }; // turn runs until the server starts the hunt
 
 export class Film {
   /** kind: rally, won or lost. o: { cast, traitor, left, reason, at (seconds already gone) } */
   constructor(view, kind, o) {
-    Object.assign(this, { view, kind, ...o, t: o.at || 0, len: LEN[kind], gloom: 0, done: new Set(), sounds: [], focus: { ...spot(9), y: view.floor(...Object.values(spot(9))) }, eye: new THREE.Vector3(), look: new THREE.Vector3() });
-    this.loyal = this.cast.map((_, i) => i).filter((i) => i !== this.traitor);
+    const { at: gone = 0, ...rest } = o; // at() is also a method here
+    Object.assign(this, { view, kind, ...rest, t: gone, len: LEN[kind], gloom: 0, done: new Set(), sounds: [], focus: { ...spot(9), y: view.floor(...Object.values(spot(9))) }, eye: new THREE.Vector3(), look: new THREE.Vector3() });
+    this.loyal = this.cast.map((_, i) => i).filter((i) => i !== this.traitor && (kind !== 'won' || !this.safe?.length || this.safe.includes(i)) && (kind !== 'turn' || i !== this.left));
     this.poses = {};
   }
   once(k, t, f) { if (this.t >= t && !this.done.has(k)) { this.done.add(k); f(); } }
@@ -29,7 +30,8 @@ export class Film {
 
   step(dt, f) {
     this.t += dt * (this.kind === 'won' && this.t > 1.36 && this.t < 1.6 ? 0.28 : 1); // a slow moment as the kick lands
-    for (const p of f.players) { delete p.tumble; delete p.pose; delete p.poseT; if (p.st === 'down') p.st = 'up'; }
+    for (const p of f.players) { delete p.tumble; delete p.pose; delete p.poseT; if (p.st === 'down' || p.st === 'safe') p.st = 'up'; }
+    if (this.kind !== 'rally') f.players.forEach((p, i) => { if (i !== this.traitor && !this.loyal.includes(i)) p.hidden = true; });
     this[this.kind](f, this.t, dt);
   }
   shot(eye, look, fov = 44) { this.eye.copy(eye); this.look.copy(look); this.fov = fov; }
@@ -59,12 +61,12 @@ export class Film {
 
   // One kick, a long flight, and the last look at a portal somebody will not go through
   won(f, t) {
-    const v = this.view, T = this.traitor, line = this.loyal, can = line.filter((i) => f.players[i].st !== 'ghost'), kicker = ['knight', 'warrior', 'assassin', 'archer', 'wizard'].map((c) => can.find((i) => f.players[i].cls === c)).find((i) => i !== undefined) ?? can[0] ?? line[0], row = [kicker, ...line.filter((i) => i !== kicker)], slots = [0, -1.75, 1.75], HIT = 1.38;
+    const v = this.view, T = this.traitor, line = this.loyal, can = line.filter((i) => f.players[i].st !== 'ghost'), kicker = ['brute', 'knight', 'warrior', 'assassin', 'archer', 'wizard'].map((c) => can.find((i) => f.players[i].cls === c)).find((i) => i !== undefined) ?? can[0] ?? line[0], row = [kicker, ...line.filter((i) => i !== kicker)], slots = [0, -1.75, 1.75], HIT = 1.38;
     f.ready = true;
     row.forEach((i, n) => {
-      const p = f.players[i], run = n === 0 ? over(t, 0.5, 1.1) * 1.55 * (1 - over(t, 3.3, 3.4)) : 0;
+      const p = f.players[i], run = n === 0 ? over(t, 0.5, 1.1) * (p.cls === 'brute' ? 0.85 : 1.55) * (1 - over(t, 3.3, 3.4)) : 0;
       this.put(p, spot(7.1 + run - (n && slots.length === 3 ? 0.25 : 0), slots[n] * lerp(1.15, 1, over(t, 4, 5))), OUTWARD);
-      if (n === 0) this.once('kick', HIT - 0.24, () => play(v.heroes[i], 'kick'));
+      if (n === 0) this.once('kick', HIT - 0.24, () => play(v.heroes[i], p.cls === 'brute' ? 'bigpunch' : 'kick'));
       if (t > 4.75 + n * 0.3) { this.pose(p, i, 'win'); this.once('cheer' + i, 5.15 + n * 0.3, () => { const c = new THREE.Color(M.HERO_COLOR[p.cls]).getHex(); v.fountain(p.x, p.y + 2.4, p.z, c); v.ring(p.x, p.z, 2.6, c, 0.7); this.hear('cheer', n); }); }
       else if (t < 1 || n) this.pose(p, i, n === 0 && t > 0.45 ? '' : 'ready');
     });
@@ -86,12 +88,21 @@ export class Film {
       this.shot(this.at(lerp(9.6, 14.6, k), lerp(5.4, 7.6, k), lerp(1.25, 1.5, k)), this.at(out, 0, lerp(1.05, 0.95, k)), 46);
     } else if (t < 4.7) { // low in the snow beside the fallen, the bright portal far away
       const k = over(t, 3.35, 4.7); this.focus = { ...spot(17), y: v.floor(spot(17).x, spot(17).z) };
-      this.shot(this.at(22.6 - k * 0.5, -1.1, 0.75), this.at(12, 0.4, 1.5), 40);
+      const big = p.cls === 'brute' ? 1 : 0; this.shot(this.at(22.6 - k * 0.5 + big * 2.2, -1.1 - big * 1.5, 0.75 + big * 0.55), this.at(12, 0.4, 1.5), 40);
     } else { // the heroes, and a slow push in
       const k = over(t, 4.7, 9), sway = Math.sin((t - 4.7) * 0.33) * 0.9; this.focus = { ...spot(8), y: v.floor(spot(8).x, spot(8).z) };
       this.shot(this.at(lerp(14.6, 13.1, k), 1.6 - k * 1.4 + sway, lerp(0.55, 0.95, k)), this.at(7, 0.1, lerp(1.65, 1.3, k)), 46);
       if (Math.floor(t * 2.2) !== Math.floor((t - 0.017) * 2.2) && t < 30) { const s = spot(3 + Math.random() * 3, (Math.random() - 0.5) * 8); v.fountain(s.x, v.floor(s.x, s.z) + 4 + Math.random() * 3, s.z, [0xffd97a, 0x9fe8ff, 0xff9ad5, 0x9dffb8][Math.floor(Math.random() * 4)]); }
     }
+  }
+
+  // After the vote: whoever they picked, the traitor laughs and changes, and then the hunt begins
+  turn(f, t, dt) {
+    const T = this.cast[this.traitor].name, L = this.left >= 0 ? this.cast[this.left].name : '', me = this.traitor === this.you;
+    this.once('verdict', 0.1, () => this.onText?.(this.verdict === 'caught' ? (me ? 'They caught you.' : 'You were right. It was ' + T + '.') : this.verdict === 'innocent' ? (this.left === this.you ? 'You were innocent.' : L + ' was innocent.') : 'Nobody was picked.'));
+    this.once('mask', 2.5, () => this.onText?.(me ? 'Now show them what you are.' : this.verdict === 'caught' ? 'But it is not over.' : 'It was ' + T + '!', true));
+    this.once('run', 5.2, () => this.onText?.(me ? 'HUNT THEM' : 'RUN', true));
+    this.lost(f, t, dt);
   }
 
   // The mask comes off

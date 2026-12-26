@@ -1,6 +1,6 @@
 import '../config.js';
 import { HEROES, LEVELS as HARD } from '../config.js';
-import { buildWorld, stepBody, STEP } from '../shared/world.js';
+import { buildWorld, stepBody, ward, STEP } from '../shared/world.js';
 import { View } from './view.js';
 import { HERO_COLOR } from './models.js';
 import * as H from './hud.js';
@@ -66,7 +66,7 @@ function handle(m) {
   if (m.k === 'err') { if (returning) { returning = false; store.removeItem('room'); goHome(); } else if (G.room) goHome(m.text); else { $('err').textContent = m.text; const w = G.ws; G.ws = null; w?.close(); } }
 }
 function begin(m) {
-  Object.assign(G, { players: m.players, you: m.you, world: buildWorld(m.seed), snaps: [], last: null, body: null, pend: [], seq: 0, offset: null, over: false, on: true, voting: false, evil: false, result: null, was: null }); closeFilm();
+  Object.assign(G, { players: m.players, you: m.you, world: buildWorld(m.seed), snaps: [], last: null, body: null, pend: [], seq: 0, offset: null, over: false, on: true, voting: false, asking: false, hunting: false, told: {}, evil: false, result: null, was: null }); closeFilm();
   view.build(G.world, m.players, m.you);
   H.setup(m.players, m.you); H.show('hud'); turnScreen();
   $('plevel').textContent = 'Difficulty: ' + (HARD[m.level]?.label || 'Normal') + '. The match keeps going while this is open.';
@@ -74,7 +74,9 @@ function begin(m) {
   else if (!m.turned) H.toast('Purple marks on the map are shrines. Four rune stones are hidden there.', '', 7);
 }
 
+const live = (s) => s.ph === 'play' || s.ph === 'hunt'; // when a hero can move
 // ---- What the server says ---------------------------------------------------------------------------
+const walk = (b, i, s) => { stepBody(b, i, s.me.sp, G.world, s.P[G.you][5] === 'ghost'); if (s.W?.i === G.you && !s.W.open) ward(b); };
 function snapshot(s) {
   if (!G.on) return;
   const now = performance.now() / 1000, off = now - s.t;
@@ -85,34 +87,39 @@ function snapshot(s) {
   const me = s.me, old = G.body && { ...G.body };
   const b = (G.body = { x: me.x, y: me.y, z: me.z, vy: me.vy, kx: me.kx, kz: me.kz, ground: !!me.g });
   G.pend = G.pend.filter((i) => i.seq > me.seq);
-  if (s.ph === 'play' && !me.still) for (const i of G.pend) stepBody(b, i, me.sp, G.world, s.P[G.you][5] === 'ghost'); else G.pend = [];
+  if (live(s) && !me.still) for (const i of G.pend) walk(b, i, s); else G.pend = [];
   if (old) { G.err.x += old.x - b.x; G.err.y += old.y - b.y; G.err.z += old.z - b.z; if (Math.hypot(G.err.x, G.err.z) > 5) G.err = { x: 0, y: 0, z: 0 }; }
   if (first) cam.yaw = s.P[G.you][3];
   H.update(s, G.you, mobile, { cls: G.players[G.you].cls });
   if (me.evil) { H.evil(me.evil, power); $('vig').style.opacity = 0.5; }
+  if (me.hunt) { H.powers(me.hunt, power); $('vig').style.opacity = 0.4; }
+  if ((s.ph === 'offer') !== G.asking) { G.asking = s.ph === 'offer'; H.offer(G.asking, (v) => { send({ k: 'answer', v }); lock(true); }); if (G.asking) { closeChat(); $('pause').hidden = true; if (document.pointerLockElement) document.exitPointerLock(); } }
+  if (G.asking) H.offerTick(s);
   if (s.ph === 'rally' && !view.film && !G.over) film('rally', { at: Math.max(0, globalThis.CONFIG.rally_len.value - s.left) });
+  if (s.ph === 'change' && !view.film && !G.over) film('turn', { at: Math.max(0, globalThis.CONFIG.change_len.value - s.left), traitor: G.doom?.[0] ?? -1, left: G.doom?.[1] ?? -1, verdict: G.doom?.[2] });
+  if (s.ph === 'hunt' && !G.hunting) { G.hunting = true; G.voting = false; $('vote').hidden = true; closeFilm(); cam.yaw = s.P[G.you][3]; cam.pitch = 0.16; G.pend = []; }
   if (s.ph === 'vote') { if (!G.voting) openVote(); H.voteTick(s); }
 }
 const power = (p) => send({ k: 'pow', p });
 function openVote() {
   closeFilm(); G.voting = true; $('reveal').hidden = $('pause').hidden = true; if (document.pointerLockElement) document.exitPointerLock();
   G.pend = []; closeChat();
-  H.vote(G.players, G.you, (t) => send({ k: 'vote', t }), (t) => send({ k: 'chat', t }));
+  H.vote(G.players, G.you, (t) => send({ k: 'vote', t }), (t) => send({ k: 'chat', t }), G.last);
   cam.yaw = G.last.P[G.you][3]; cam.pitch = 0.3;
 }
 function finish(r) {
   if (G.over) return; G.over = true; if (document.pointerLockElement) document.exitPointerLock();
   $('vote').hidden = $('reveal').hidden = $('pause').hidden = true; G.result = r;
-  const roll = () => { if (G.over && G.on && G.result === r) film(r.winner === 'heroes' ? 'won' : 'lost', { traitor: r.traitor, left: r.left, reason: r.reason }); };
+  const roll = () => { if (G.over && G.on && G.result === r) film(r.winner === 'heroes' ? 'won' : 'lost', { traitor: r.traitor, left: r.left, reason: r.reason, safe: r.safe, at: r.reason === 'hunted' ? 2.8 : 0 }); };
   if (r.reason === 'destroyed') { view.blast(0, 0, 14); view.burst(0, 5, 0, 0xb45cff, 80, 14, 0.5); G.shake = 1.2; A.play.blast(1); setTimeout(roll, 1500); } else setTimeout(roll, 250);
 }
 // ---- The short films -----------------------------------------------------------------------------------
 function film(kind, o) {
   if (document.pointerLockElement) document.exitPointerLock();
-  closeChat(); $('reveal').hidden = $('pause').hidden = true;
+  closeChat(); $('reveal').hidden = $('pause').hidden = true; for (const e of view.effects) e.t = e.len; // no spell marks left over from the fight
   const f = view.startFilm(kind, { cast: G.players, you: G.you, ...o });
   f.onSound = (s, ...a) => A.play[s]?.(...a); f.onText = (t, evil) => { const e = $('filmtext'); e.textContent = t; e.className = evil ? 'evil' : ''; e.style.animation = 'none'; void e.offsetWidth; e.style.animation = ''; };
-  $('filmtext').textContent = ''; $('film').hidden = false; $('skip').hidden = kind === 'rally'; document.body.classList.add('film');
+  $('filmtext').textContent = ''; $('film').hidden = false; $('skip').hidden = kind === 'rally' || kind === 'turn'; document.body.classList.add('film');
 }
 function closeFilm() { view.endFilm(); $('film').hidden = true; document.body.classList.remove('film'); }
 function showResult() { // the film plays on behind the results
@@ -120,14 +127,16 @@ function showResult() { // the film plays on behind the results
   const won = H.end(r, G.players, G.you); if (r.winner !== 'heroes' || !won) A.play[won ? 'win' : 'lose']();
 }
 view.onShake = (k) => { G.shake = Math.max(G.shake, k); };
+view.onPound = (x, z, k) => { const n = near(x, z); if (k < 0.6) A.play.stomp(n); G.shake = Math.max(G.shake, 0.32 * k * n); };
 view.onStomp = (x, z) => { const k = near(x, z); A.play.stomp(k); if (k > 0.5) G.shake = Math.max(G.shake, 0.1 * k); };
 const who = (i) => (i === G.you ? 'You' : G.players[i].name);
 const near = (x, z) => { const p = G.body; return p ? Math.max(0, 1 - Math.hypot(p.x - x, p.z - z) / 45) ** 1.5 : 0; };
 const nearHero = (i) => { const p = G.last?.P[i]; return i === G.you ? 1 : p ? near(p[0], p[2]) : 0; };
+const once = (key, text) => { if (!(G.told ||= {})[key]) { G.told[key] = 1; H.toast(text, 'bad', 4); } };
 function event(k, a, b, c, d, e, f, g) {
   if (!G.on) return;
   const S = A.play;
-  if (k === 'atk') { view.attack(a, b); const h = HEROES[G.players[a].cls]; if (h.attack.type === 'melee') S.swing(nearHero(a)); }
+  if (k === 'atk') { view.attack(a, b, c); const h = HEROES[G.players[a].cls]; if (h.attack.type === 'melee') S.swing(nearHero(a)); }
   else if (k === 'shot') { view.shot(a, b, c, d, e, f, g); S[b === 'bolt' ? 'bolt' : b === 'pierce' ? 'pierce' : 'arrow'](near(c, d)); }
   else if (k === 'shotend') view.shotEnd(a, b, c);
   else if (k === 'hit') { view.hit(a); const o = view.enemies.get(a); if (o) S.hit(near(o.root.position.x, o.root.position.z)); }
@@ -140,12 +149,23 @@ function event(k, a, b, c, d, e, f, g) {
   else if (k === 'loose') view.loose(a, b);
   else if (k === 'heal') { view.heal(a, b); S.heal(nearHero(a)); }
   else if (k === 'dash') { view.dash(a, b, c); S.dash(nearHero(a)); }
-  else if (k === 'boss') { S.roar(1); view.ring(b, c, 12, 0xbfeaff, 1.2); view.burst(b, view.floor(b, c) + 0.5, c, 0xdfe9ff, 50, 12, 0.4); G.shake = 0.7; H.toast('The Frost King has risen! Stop it before it breaks the portal!', 'evil', 7); }
+  else if (k === 'boss') { S.roar(1); view.ring(b, c, 12, 0xb45cff, 1.2); view.pillar(b, c, 3, 14, 0xa84dff, 1.4); view.burst(b, view.floor(b, c) + 0.5, c, 0x7a1fd1, 50, 12, 0.4); G.shake = 0.7; H.toast('The Grave King has risen! Stop him before he breaks the portal!', 'evil', 4); }
   else if (k === 'slam') { const o = view.kingDo(a, 'slam', e + 1.2, e); if (o) S.heave(near(b, c)); view.mark(b, c, d, e); }
-  else if (k === 'hurl') { view.hurl(a, b, c, d, e); S.heave(near(b, c)); }
+  else if (k === 'orbs') { view.orbs(a, b, c, d, e); S.curse(1, d); }
+  else if (k === 'stomp') { view.kingDo(a, 'stomp', d + 0.9, d); S.heave(near(b, c)); once('wave', 'He is about to stamp. Jump over the shockwave!'); }
+  else if (k === 'wave') { view.wave(a, b, c, d); S.quake(near(a, b)); G.shake = Math.max(G.shake, near(a, b) * 0.6); }
+  else if (k === 'grip') { view.grip(a, b, c, d, e, f); S.pull(near(b, c), f); once('grip', 'He is dragging you in. Run!'); }
+  else if (k === 'rage') { const o = view.kingDo(a, 'roar', 1.4); if (o) o.rage = 1; S.roar(1); G.shake = 0.6; H.toast('The Grave King is furious. He is faster now!', 'evil', 5); }
+  else if (k === 'trace') { S.pick(); H.toast(who(a) + ' read a dark trace. ' + b + ' more and they are proven innocent.', 'good', 5); }
+  else if (k === 'clear') { S.good(); H.toast((a === G.you ? 'You read the last trace first. You are' : G.players[a].name + ' read the last trace first. They are') + ' proven innocent! Nobody else can be.', 'good', 9); }
   else if (k === 'quake') { view.quake(a, b, c); const n = near(a, b); S.quake(n); G.shake = Math.max(G.shake, n * 0.5); if (mobile && n > 0.7) navigator.vibrate?.(60); }
-  else if (k === 'roar') { view.kingDo(a, 'roar', 1.8); S.roar(1); G.shake = 0.4; H.toast('The Frost King calls the dead!', 'bad'); }
-  else if (k === 'bossdead') { view.kingFalls(a); S.roar(0.7); S.good(); G.shake = 0.8; H.toast('The Frost King has fallen! Its power mends the portal.', 'good', 6); }
+  else if (k === 'roar') { view.kingDo(a, 'roar', 1.8); S.roar(1); G.shake = 0.4; H.toast('The Grave King calls the dead!', 'bad'); }
+  else if (k === 'bossdead') { view.kingFalls(a); S.roar(0.7); S.good(); G.shake = 0.8; H.toast('The Grave King has fallen! His power mends the portal.', 'good', 6); }
+  else if (k === 'grab') { view.grab(a, b); S.heave(nearHero(a)); }
+  else if (k === 'letgo') view.letGo(a);
+  else if (k === 'throw') { view.hurled(a, b, c, d, e, f); S.toss(nearHero(a)); }
+  else if (k === 'land') { view.land(a, b, c, d); S.crash(near(a, b), d); if (mobile && near(a, b) > 0.8) navigator.vibrate?.(35); }
+  else if (k === 'flat') view.flat(a, b);
   else if (k === 'spin') { view.spin(a); S.spin(nearHero(a)); }
   else if (k === 'shield') S.shield(nearHero(a));
   else if (k === 'block') { S.block(nearHero(a)); const h = view.heroes[a].root.position; view.burst(h.x, h.y + 1.5, h.z, 0x9fd0ff, 5, 4, 0.12); }
@@ -164,9 +184,29 @@ function event(k, a, b, c, d, e, f, g) {
   else if (k === 'cursed') { S.dark(); H.toast('A rune stone was cursed and returned to a shrine!', 'evil', 5); }
   else if (k === 'ritual') { S.ritual(); H.toast('Someone is breaking the portal! Get there and hit them!', 'evil', 6); }
   else if (k === 'ritualstop') { if (a >= 0) { S.good(); H.toast(who(a) + ' stopped it. The portal is safe, for now.', 'good', 5); } }
-  else if (k === 'turned') { S.turned(); H.toast('One of you has joined the darkness.', 'evil', 8); G.shake = 0.5; }
-  else if (k === 'youturned') { $('reveal').hidden = false; setTimeout(() => { $('reveal').hidden = true; }, 9000); } // never stops them moving: standing still would give them away
+  else if (k === 'turned') { S.turned(); H.toast('One of you has joined the darkness. Their magic leaves purple traces, but only much later. The first of you to read three is proven innocent.', 'evil', 11); G.shake = 0.5; }
+  else if (k === 'youturned') { H.chosen(a); $('reveal').hidden = false; setTimeout(() => { $('reveal').hidden = true; }, 9000); } // never stops them moving: standing still would give them away
   else if (k === 'crystal') { S.pick(); H.toast(a >= G.last.me.evil?.need ? 'You have every crystal. Go and break the portal.' : 'Dark crystal ' + a + ' taken.', 'evil'); }
+  else if (k === 'offer') { S.whisper(); G.shake = 0.3; }
+  else if (k === 'passed') H.toast('The darkness heard your yes, but it chose somebody else.', 'evil', 7);
+  else if (k === 'errand') { S.pick(); H.toast('Secret mission: ' + H.errand(a, b, G.players) + '. Only you know. Finish it for full health and a faster special.', 'evil', 9); }
+  else if (k === 'kept') { S.good(); H.toast('Secret mission done! Your special comes back faster now.', 'good', 5); }
+  else if (k === 'dud') { S.empty(); H.toast(who(a) + ' read a trace, but it was only scratched there. Somebody is playing tricks.', 'evil', 6); }
+  else if (k === 'doom') { G.doom = [a, b, c]; $('vote').hidden = true; }
+  else if (k === 'hunt') { S.witch(); S.chase(); const i = a === G.you; G.need = b; H.toast(i ? 'You are the witch! Do not let ' + (b > 1 ? b + ' heroes' : 'one hero') + ' reach the portal.' : G.doom?.[1] === G.you && G.doom[0] !== G.you ? 'You were left behind as a ghost. Watch, and hope.' : 'Stay alive! When the portal opens, ' + (b > 1 ? b + ' of you' : 'one of you') + ' must get through.', i ? 'evil' : 'bad', 7); }
+  else if (k === 'claw') { view.claw(a, b, c); S.swing(nearHero(a)); }
+  else if (k === 'hex') { view.hex(a, b, c, d, e); S.curse(near(b, c), e); }
+  else if (k === 'snare') { const hit = (G.last?.P || []).map((p, i) => i).filter((i) => i !== G.last.W?.i && G.last.P[i][5] === 'up' && !G.last.P[i][8] && Math.hypot(G.last.P[i][0] - a, G.last.P[i][2] - b) < c); view.snare(a, b, c, d, hit); S.snare(near(a, b)); if (hit.includes(G.you)) G.shake = 0.3; }
+  else if (k === 'blink') { view.blink(a, b, c); S.blink(nearHero(a)); }
+  else if (k === 'whit') { const o = view.hag; if (o) { const p = o.root.position; view.burst(p.x, p.y + 2.4, p.z, 0xffffff, 4, 4, 0.1); S.hit(near(p.x, p.z)); } }
+  else if (k === 'stagger') { const w = G.last?.W?.i; if (w >= 0) view.stagger(w); S.good(); H.toast(w === G.you ? who(a) + ' staggered you!' : who(a) + ' staggered the witch! Go!', w === G.you ? 'bad' : 'good', 3); }
+  else if (k === 'gloat') { if (view.hag) view.hag.laughT = b; S.laugh(); }
+  else if (k === 'gateopen') { S.gate(); G.shake = 0.4; view.pillar(0, 0, 5, 40, 0x9ff0ff, 1.6); H.toast(G.last?.W?.i === G.you ? 'The portal is open and its light cannot hold you back. Stop them!' : 'THE PORTAL IS OPEN. Get in its light and hold on!', 'good', 5); }
+  else if (k === 'bolt') { view.lightning(a, b, c, d); setTimeout(() => S.strike(0.35 + near(a, b) * 0.65), d * 1000); }
+  else if (k === 'seal') { view.sealed(true); S.seal(); G.shake = 0.4; H.toast(G.last?.W?.i === G.you ? 'You shut the portal!' : 'She shut the portal! Hit her to break it open.', G.last?.W?.i === G.you ? 'evil' : 'bad', 4); }
+  else if (k === 'unseal') { view.sealed(false); S.gate(); H.toast('The portal is open again!', 'good', 3); }
+  else if (k === 'last') { S.chase(); H.toast(a === G.you ? 'YOU ARE THE LAST ONE. RUN!' : G.last?.W?.i === G.you ? 'Only ' + G.players[a].name + ' is left. Finish it.' : G.players[a].name + ' is the last one standing!', a === G.you ? 'bad' : 'evil', 4); }
+  else if (k === 'through') { view.through(a); S.good(); H.toast(a === G.you ? 'You made it through!' : G.players[a].name + ' got through!', G.last?.W?.i === G.you ? 'bad' : 'good', 4); }
   else if (k === 'vote') S.bell();
   else if (k === 'voted') S.click();
   else if (k === 'say') H.chatLine({ name: G.players[a].name, text: b, color: HERO_COLOR[G.players[a].cls] });
@@ -175,20 +215,22 @@ function event(k, a, b, c, d, e, f, g) {
 
 // ---- Keyboard, mouse and touch --------------------------------------------------------------------------
 const typing = () => /INPUT/.test(document.activeElement?.tagName || '') && document.activeElement.type !== 'range';
-const busy = () => !G.on || G.over || G.voting || !!view.film || !$('pause').hidden;
+const busy = () => !G.on || G.over || G.voting || G.asking || !!view.film || !$('pause').hidden;
 const openChat = () => { $('chat').hidden = false; $('hud').classList.add('typing'); $('chatin').focus(); if (document.pointerLockElement) document.exitPointerLock(); };
 const closeChat = () => { $('chat').hidden = true; $('hud').classList.remove('typing'); $('chatin').blur(); };
-const lock = () => { if (!mobile && !busy() && !document.pointerLockElement) { try { $('view').requestPointerLock()?.catch?.(() => {}); } catch { /* drag to look instead */ } } };
+const lock = (soon) => { if (!mobile && (soon || !busy()) && !document.pointerLockElement) { try { $('view').requestPointerLock()?.catch?.(() => {}); } catch { /* drag to look instead */ } } };
 addEventListener('keydown', (e) => {
   if (typing()) { if (e.key === 'Escape') closeChat(); return; }
   if (!G.on) return;
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.code)) e.preventDefault();
   if (e.repeat) return;
   keys[e.code] = true;
+  if (G.asking && (e.code === 'KeyY' || e.code === 'KeyN')) $(e.code === 'KeyY' ? 'oyes' : 'ono').click();
   if (busy()) return;
   if (e.code === 'Enter') { e.preventDefault(); openChat(); }
   if (e.code === 'KeyM') $('map').classList.toggle('large');
   if (e.code === 'Escape') $('pause').hidden = false;
+  if (/^Digit[1-4]$/.test(e.code) && G.last?.me.hunt) power(['snare', 'shades', 'blink', 'seal'][Number(e.code[5]) - 1]);
   if (/^Digit[1-5]$/.test(e.code) && G.last?.me.evil) power(['summon', 'dark', 'curse', 'fake', 'ritual'][Number(e.code[5]) - 1]);
 });
 addEventListener('keyup', (e) => { keys[e.code] = false; });
@@ -259,13 +301,13 @@ function loop(now) {
   G.acc = Math.min(0.2, G.acc + dt);
   while (G.acc >= STEP) {
     G.acc -= STEP;
-    if (s.ph !== 'play') continue;
+    if (!live(s)) continue;
     const i = input(); i.seq = ++G.seq;
     send({ k: 'in', s: i.seq, x: +i.mx.toFixed(2), z: +i.mz.toFixed(2), w: +i.yaw.toFixed(3), b: i.b });
     i.mx = +i.mx.toFixed(2); i.mz = +i.mz.toFixed(2); i.yaw = +i.yaw.toFixed(3);
     G.pend.push(i); if (G.pend.length > 60) G.pend.shift();
     G.was = { ...G.body };
-    if (!s.me.still) stepBody(G.body, i, s.me.sp, G.world, s.P[G.you][5] === 'ghost');
+    if (!s.me.still) walk(G.body, i, s);
   }
   const fade = Math.exp(-10 * dt); G.err.x *= fade; G.err.y *= fade; G.err.z *= fade;
 
@@ -278,18 +320,19 @@ function loop(now) {
     const o = a.P[i], jumpy = Math.hypot(p[0] - o[0], p[2] - o[2]) > 6 ? 1 : k, live = s.P[i];
     return { x: mix(o[0], p[0], jumpy), y: mix(o[1], p[1], jumpy), z: mix(o[2], p[2], jumpy), yaw: spin(o[3], p[3], jumpy), st: live[5], carry: live[6], act: live[7], shield: live[8], light: live[9], ritual: live[11] > 0 ? 1 : 0, hide: live[12], cls: G.players[i].cls };
   });
-  const me = players[G.you], u = s.ph === 'play' ? G.acc / STEP : 1, w = G.was || G.body;
-  const lead = s.ph === 'play' && !s.me.still ? u : 1;
+  const me = players[G.you], u = live(s) ? G.acc / STEP : 1, w = G.was || G.body;
+  const lead = live(s) && !s.me.still ? u : 1;
   me.x = mix(w.x, G.body.x, lead) + G.err.x; me.y = mix(w.y, G.body.y, lead) + G.err.y; me.z = mix(w.z, G.body.z, lead) + G.err.z;
   if (Math.hypot(w.x - G.body.x, w.z - G.body.z) > 3) { me.x = G.body.x; me.y = G.body.y; me.z = G.body.z; }
-  me.yaw = s.ph === 'play' && !s.me.still ? cam.yaw : s.P[G.you][3];
+  me.yaw = live(s) && !s.me.still ? cam.yaw : s.P[G.you][3];
   const before = new Map(a.E.map((e) => [e[0], e]));
   const enemies = b.E.map((e) => { const o = before.get(e[0]) || e; return { id: e[0], k: e[1], x: mix(o[2], e[2], k), z: mix(o[3], e[3], k), yaw: spin(o[4], e[4], k) }; });
+  const f = view.fear || 0; if (s.ph === 'hunt' && f > 0.02 && (G.beat = (G.beat || 0) - dt) <= 0) { G.beat = 1.05 - f * 0.65; A.play.beat(0.3 + f * 0.7); G.red = Math.max(G.red || 0, f * 0.55); } // her footsteps are your heartbeat
   G.shake = Math.max(0, G.shake - dt * 0.9);
   G.red = Math.max(0, (G.red || 0) - dt * 2.2);
-  if (view.film?.kind !== 'rally' && view.film?.t >= view.film?.len) showResult();
-  if (!s.me.evil) $('vig').style.opacity = Math.max(G.red * 0.6, s.P[G.you][5] === 'down' ? 0.7 : 0);
-  view.frame({ dt, time: G.time, cam, players, enemies, runes: s.runes, repair: s.rep, ready: s.runes >= 4 && s.rep >= globalThis.CONFIG.portal_need.value, dark: s.dark, shrines: s.S, loose: s.L, crystals: s.me.evil?.cr, ritual: s.P.some((p) => p[11] > 0), phase: s.ph, shake: G.shake });
+  if (!['rally', 'turn'].includes(view.film?.kind) && view.film?.t >= view.film?.len) showResult();
+  if (!s.me.evil && !s.me.hunt) $('vig').style.opacity = Math.max(G.red * 0.6, s.P[G.you][5] === 'down' ? 0.7 : 0);
+  view.frame({ dt, time: G.time, cam, players, enemies, runes: s.runes, repair: s.rep, ready: s.W ? !!s.W.open : s.runes >= 4 && s.rep >= globalThis.CONFIG.portal_need.value, witch: s.W || null, dark: s.dark, shrines: s.S, loose: s.L, crystals: s.me.evil?.cr, traces: s.T, ritual: s.P.some((p) => p[11] > 0), phase: s.ph, shake: G.shake });
   if ((G.mapT = (G.mapT || 0) - dt) <= 0) { G.mapT = 0.08; H.drawMap(s, G.world, G.you, { x: me.x, z: me.z, yaw: cam.yaw, players: G.players }); }
 }
 

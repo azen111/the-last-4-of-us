@@ -165,8 +165,9 @@ wss.on('connection', (ws) => {
     if (i < 0) return;
     if (m.k === 'in' && g) {
       g.input(i, { seq: num(m.s, 0, 1e9), mx: num(m.x, -1, 1), mz: num(m.z, -1, 1), yaw: num(m.w, -1e4, 1e4), b: num(m.b, 0, 15) | 0 });
-    } else if (m.k === 'pow' && g) g.power(i, ['summon', 'dark', 'curse', 'fake', 'ritual'].includes(m.p) ? m.p : '');
+    } else if (m.k === 'pow' && g) g.power(i, ['summon', 'dark', 'curse', 'fake', 'ritual', 'snare', 'shades', 'blink', 'seal'].includes(m.p) ? m.p : '');
     else if (m.k === 'vote' && g) g.vote(i, m.t);
+    else if (m.k === 'answer' && g) g.answer(i, m.v === 1);
     else if (m.k === 'pick' && !g) {
       const cls = CLASSES.includes(m.c) ? m.c : null;
       if (cls && room.seats.some((s) => s && s !== ws.seat && s.cls === cls)) return;

@@ -33,6 +33,7 @@ const STAND = {
   warrior: { Rx: 0.05, Rz: 0.3, Re: 0.95, Hx: -0.55, Hy: 0.95, two: 1, ax: -0.08, bX: 0.08, az: 0.14, bZ: -0.14, cy: -0.1, hy: -0.05 },
   archer: { Rx: -0.05, Rz: 0.14, Re: 0.4, Lx: 0.12, Lz: -0.2, Le: 0.45, Gx: -0.25, ax: -0.02, az: 0.1, bZ: -0.08, cy: 0.08 },
   assassin: { Rx: 0.1, Rz: 0.22, Re: 0.95, Hx: -0.7, Lx: 0.1, Lz: -0.22, Le: 0.95, Gx: -0.7, ax: -0.05, bX: 0.06, az: 0.17, bZ: -0.16, cx: -0.14, hy: -0.09, nx: 0.08 },
+  brute: { Rx: 0.2, Rz: 0.26, Re: 0.5, Lx: 0.2, Lz: -0.26, Le: 0.5, ax: -0.07, bX: 0.07, az: 0.08, bZ: -0.08, cx: -0.24, hy: -0.08, nx: 0.04 },
 };
 const STAFF = { wizard: 1, healer: 1 };
 
@@ -59,6 +60,10 @@ export const CLIPS = {
   assassin1: clip(0.34, 0.03, 0.14, [[0, { cy: -0.7, Rx: 1.3, Rz: 1.0, Re: 1.5, Hx: -0.9 }], [0.12, { cy: 0.75, cx: -0.28, Rx: 1.35, Rz: -0.6, Re: 0.25, Hx: -1.4, Lx: -0.3, Lz: -0.5, hf: 0.1 }], [0.2, { cy: 0.8, Rz: -0.75 }]]),
   assassin2: clip(0.34, 0.03, 0.14, [[0, { cy: 0.7, Lx: 1.3, Lz: -1.0, Le: 1.5, Gx: -0.9 }], [0.12, { cy: -0.75, cx: -0.28, Lx: 1.35, Lz: 0.6, Le: 0.25, Gx: -1.4, Rx: -0.3, Rz: 0.5, hf: 0.1 }], [0.2, { cy: -0.8, Lz: 0.75 }]]),
   assassin3: clip(0.4, 0.03, 0.16, [[0, { cx: 0.15, Rx: 2.3, Rz: 0.5, Re: 1.0, Hx: -0.9, Lx: 2.3, Lz: -0.5, Le: 1.0, Gx: -0.9 }], [0.14, { cx: -0.45, Rx: 0.8, Rz: -0.5, Re: 0.2, Hx: -1.3, Lx: 0.8, Lz: 0.5, Le: 0.2, Gx: -1.3, hy: -0.16 }]]),
+  // Fists: right, left, then both from over the head into the ground
+  brute1: clip(0.66, 0.05, 0.25, [[0, { cy: -0.85, cx: -0.12, hw: -0.25, hf: -0.06, Rx: 0.7, Rz: 0.75, Re: 1.9, Lx: 0.9, Lz: -0.35, Le: 1.3 }], [0.09, { cy: -0.98, Rx: 0.75, Re: 2.0 }], [0.21, { cy: 0.85, cx: -0.4, hw: 0.3, hf: 0.2, hy: -0.13, Rx: 1.62, Rz: -0.22, Re: 0.05, Lx: -0.35, Lz: -0.55, Le: 1.0 }], [0.38, { cy: 0.92, Rx: 1.55, Re: 0.12, hf: 0.18 }]]),
+  brute2: clip(0.66, 0.05, 0.25, [[0, { cy: 0.85, cx: -0.12, hw: 0.25, hf: -0.02, Lx: 0.7, Lz: -0.75, Le: 1.9, Rx: 0.9, Rz: 0.35, Re: 1.3 }], [0.09, { cy: 0.98, Lx: 0.75, Le: 2.0 }], [0.21, { cy: -0.85, cx: -0.4, hw: -0.3, hf: 0.2, hy: -0.13, Lx: 1.62, Lz: 0.22, Le: 0.05, Rx: -0.35, Rz: 0.55, Re: 1.0 }], [0.38, { cy: -0.92, Lx: 1.55, Le: 0.12, hf: 0.18 }]]),
+  brute3: clip(0.88, 0.05, 0.3, [[0, { cy: 0, cx: 0.12, up: 0, Rx: 2.75, Rz: 0.12, Re: 0.45, Lx: 2.75, Lz: -0.12, Le: 0.45 }], [0.12, { cx: 0.34, nx: 0.1, up: 0.16, hy: 0.02, Rx: 2.95, Lx: 2.95, Re: 0.7, Le: 0.7 }], [0.24, { cx: -0.88, nx: 0.45, up: 0, hy: -0.4, hf: 0.1, Rx: 1.05, Rz: -0.08, Re: 0.08, Lx: 1.05, Lz: 0.08, Le: 0.08, ...LAND, az: 0.3 }], [0.5, { cx: -0.84, hy: -0.38 }]], { still: 1 }),
   // Specials. The first part is the wind-up, which lasts as long as `wind` in config.js
   cast_wizard: clip(1.25, 0.08, 0.35, [[0, { cx: 0.0, hy: -0.12, up: 0 }], [0.4, { cx: 0.3, nx: 0.3, cy: 0, Rx: 2.85, Rz: 0.0, Re: 0.25, Hx: 0.1, two: 1, up: 0.42, hy: 0, ay: 0.12, ap: -0.7, bY: 0.3, bp: -0.9, bZ: -0.25, cape: -0.6 }], [0.56, { cx: -0.5, nx: 0.1, Rx: 1.35, Re: 0.1, Hx: -1.25, two: 0.4, up: 0, hy: -0.26, ay: 0, ap: 0, bY: 0, bp: 0, ...LAND }], [0.85, { cx: -0.45, hy: -0.24 }]], { still: 1 }),
   cast_healer: clip(1.5, 0.1, 0.4, [[0, { up: 0, hy: -0.08 }], [0.4, { cx: -0.2, nx: -0.35, Rx: 0.9, Rz: -0.2, Re: 1.5, Hx: 0, Lx: 0.9, Lz: 0.2, Le: 1.6, up: 0.1 }], [0.6, { cx: 0.26, nx: 0.4, Rx: 1.9, Rz: 1.0, Re: 0.25, Hx: 0.05, Lx: 1.9, Lz: -1.0, Le: 0.25, up: 0.5, hy: 0, ax: 0.06, ay: 0.1, ap: -0.9, bX: -0.02, bY: 0.24, bp: -1.0, bZ: -0.2 }], [1.05, { cx: 0.24, up: 0.45, ay: 0.1, bY: 0.24 }], [1.35, { up: 0, ay: 0, bY: 0, ap: 0, bp: 0 }]], { still: 1 }),
@@ -67,12 +72,16 @@ export const CLIPS = {
   spin: clip(1.0, 0.03, 0.25, [[0, { by: -0.9, up: 0, cy: 0.3, cx: -0.1, Rx: 1.45, Rz: 0.75, Re: 0.05, Hx: -1.57, Hy: 0, Lx: 1.3, Lz: -1.2, Le: 0.15, two: 0, hy: -0.1 }], [0.28, { up: 0.5, cx: 0.05, hy: 0, ay: 0.2, bY: 0.32, ap: -0.7, bp: -0.8 }], [0.55, { by: TAU * 2, up: 0, cx: -0.55, hy: -0.34, ay: 0, bY: 0, ap: 0, bp: 0, Rx: 0.95, Rz: 0.1, Re: 0.1, Hx: -1.2, ...LAND }], [0.75, { by: TAU * 2, cx: -0.5, hy: -0.3 }]], { still: 1, turns: 1 }),
   cast_knight: clip(0.3, 0.05, 0.12, [[0, { cy: -0.2 }], [0.13, { hy: -0.1, Lx: 1.6, Lz: 0.3, Le: 1.2, cx: 0.1 }]]),
   shield: clip(1e9, 0.14, 0.2, [[0, { hy: -0.24, hf: -0.02, cx: -0.2, cy: -0.55, ny: 0.4, iL: 1, LX: -0.1, LY: 1.22, LZ: 0.5, Rx: -0.6, Rz: 0.55, Re: 1.5, Hx: -0.9, ax: -0.06, az: 0.3, bX: 0.12, bZ: -0.36, bp: -0.35 }]]),
+  // Down for the monster, up over the head, and away
+  cast_brute: clip(1.25, 0.06, 0.3, [[0, { cx: -0.3, cy: 0 }], [0.2, { hy: -0.42, cx: -0.86, nx: 0.45, Rx: 1.25, Rz: 0.02, Re: 0.15, Lx: 1.25, Lz: -0.02, Le: 0.15, ...LAND }], [0.3, { hy: -0.4, cx: -0.8 }], [0.55, { hy: 0, cx: 0.2, nx: 0.25, Rx: 2.75, Rz: 0.12, Re: 0.45, Lx: 2.75, Lz: -0.12, Le: 0.45, az: 0.12, bZ: -0.16 }], [0.75, { cx: 0.3, Rx: 2.85, Lx: 2.85 }]], { still: 1 }),
+  heave: clip(0.62, 0.02, 0.28, [[0, { cy: 0, cx: 0.36, hf: -0.06, Rx: 2.75, Rz: 0.12, Re: 0.45, Lx: 2.75, Lz: -0.12, Le: 0.45 }], [0.13, { cx: -0.6, nx: 0.3, hf: 0.22, hy: -0.18, Rx: 1.45, Rz: 0.02, Re: 0.05, Lx: 1.45, Lz: -0.02, Le: 0.05, ...LAND }], [0.32, { cx: -0.62, Rx: 1.1, Lx: 1.1 }]], { still: 1 }),
   cast_assassin: clip(0.14, 0.03, 0.02, [[0, { hy: -0.1 }], [0.1, { hy: -0.4, cx: -0.6, nx: 0.5, Rx: -0.7, Lx: -0.7 }]]),
   dash: clip(0.62, 0.02, 0.24, [[0, { hy: -0.32, cx: -0.85, nx: 0.7, hf: 0.1, Rx: -1.1, Rz: 0.5, Re: 0.2, Hx: -1.3, Lx: -1.1, Lz: -0.5, Le: 0.2, Gx: -1.3, az: 0.5, bZ: -0.6, bY: 0.1, bp: -1.0, cape: -0.9 }], [0.24, { hy: -0.32, cx: -0.8, az: 0.5, bZ: -0.62 }], [0.34, { cx: -0.35, nx: 0.3, Rx: 1.3, Rz: 0.95, Re: 0.1, Hx: -1.4, Lx: 1.3, Lz: -0.95, Le: 0.1, Gx: -1.4, hy: -0.3 }]], { still: 1 }),
   // Reviving: the hand up, from both sides
   rise: clip(1.12, 0, 0.16, [[0, { bx: 1.5, up: 0.17, hy: 0, cx: 0, nx: -0.1, Lx: 0.1, Lz: -0.9, Rx: 0.3, Rz: 0.5, Re: 0.4, two: 0 }], [0.22, { bx: 1.12, up: 0.1, hy: -0.2, cx: -0.45, nx: -0.3, Rx: 1.6, Rz: 0.0, Re: 0.25, Lx: -0.7, Lz: -0.5, Le: 0.1, az: 0.3, bZ: 0.1 }], [0.6, { bx: 0.36, up: 0, hy: -0.48, cx: -0.6, nx: 0.3, Rx: 1.75, Re: 0.15, Lx: -0.3, az: 0.24, bZ: -0.14 }], [0.95, { bx: 0, hy: -0.08, cx: -0.12, nx: 0, Rx: 0.9, Re: 0.6, Lz: -0.3, Lx: 0, ...LAND }]], { still: 1, free: 1 }),
   helpup: clip(1.05, 0.08, 0.25, [[0, { hy: -0.5, cx: -0.6, Rx: 1.1, Re: 0.1, Rz: 0, two: 0, az: 0.34, bZ: -0.42, bp: -0.9 }], [0.25, { hy: -0.42, cx: -0.62, Rx: 1.05, Re: 0.05 }], [0.65, { hy: -0.12, cx: 0.12, Rx: 1.35, Re: 0.75, hf: -0.08, cy: -0.3, bp: -0.3 }], [0.9, { hy: 0, cx: 0, Re: 0.5, bp: 0 }]], { still: 1 }),
   // For the closing scenes
+  bigpunch: clip(0.95, 0.05, 0.3, [[0, { cy: -0.9, cx: -0.15, hw: -0.4, hy: -0.16, hf: -0.1, Rx: 0.3, Rz: 0.95, Re: 1.7, Lx: 1.2, Lz: -0.3, Le: 0.6, ...LAND }], [0.13, { cy: -1.25, Rx: 0.2, Re: 1.9 }], [0.23, { cy: 1.1, cx: -0.32, hw: 0.4, hy: -0.12, hf: 0.3, Rx: 1.85, Rz: -0.15, Re: 0.05, Lx: -0.6, Lz: -0.6, Le: 0.8, bZ: -0.5, bp: -0.6 }], [0.55, { cy: 1.2, Rx: 2.0, hf: 0.28 }]], { still: 1 }),
   kick: clip(0.75, 0.05, 0.25, [[0, { hy: -0.08, cx: -0.1, bY: 0.2, bZ: -0.3, Rz: 0.5, Lz: -0.5, two: 0 }], [0.12, { cx: 0.12, bY: 0.72, bZ: 0.12, bp: 0.3, Rx: -0.4, Lx: 0.7 }], [0.22, { hy: -0.03, hf: 0.16, cx: 0.5, nx: -0.25, bY: 0.98, bZ: 0.88, bp: 0.75, Rx: -0.9, Rz: 0.9, Lx: 1.0, Lz: -0.9, Re: 0.4 }], [0.42, { bY: 0.95, bZ: 0.82, cx: 0.46 }], [0.62, { bY: 0, bZ: 0.2, bp: 0, cx: -0.1 }]], { still: 1 }),
 };
 // Poses that are held for as long as they are asked for: (t since it began, pose, hero)
@@ -97,7 +106,7 @@ export const HOLD = {
   // Weapons out, for the moment everyone comes together
   ready: (t, P, c) => {
     set(P, { hy: -0.13 + wave(t, 2.2, 0.012), ...LAND });
-    set(P, { wizard: { Rx: 1.25, Rz: 0.5, Re: 0.5, Hx: -0.3, Lx: 1.2, Lz: -0.55, Le: 0.5, cy: 0.1, cx: -0.08 }, healer: { Rx: 0.9, Rz: 0.5, Re: 0.9, Hx: 0, Lx: 1.5, Lz: -0.35, Le: 0.45, cx: 0.02 }, knight: { cy: -0.45, ny: 0.35, iL: 1, LX: -0.14, LY: 1.2, LZ: 0.46, Rx: 0.9, Rz: 0.95, Re: 1.5, Hx: -0.7, cx: -0.12 }, warrior: { Rx: 0.55, Rz: 0.45, Re: 1.25, Hx: -0.35, Hy: 0.75, two: 1, cx: -0.18, hy: -0.18 }, archer: { aimbow: 1 }, assassin: { hy: -0.28, cx: -0.4, nx: 0.35, Rx: 0.9, Rz: 0.75, Re: 1.2, Hx: -1.1, Lx: 1.25, Lz: 0.25, Le: 1.4, Gx: -1.5 } }[c]);
+    set(P, { wizard: { Rx: 1.25, Rz: 0.5, Re: 0.5, Hx: -0.3, Lx: 1.2, Lz: -0.55, Le: 0.5, cy: 0.1, cx: -0.08 }, healer: { Rx: 0.9, Rz: 0.5, Re: 0.9, Hx: 0, Lx: 1.5, Lz: -0.35, Le: 0.45, cx: 0.02 }, knight: { cy: -0.45, ny: 0.35, iL: 1, LX: -0.14, LY: 1.2, LZ: 0.46, Rx: 0.9, Rz: 0.95, Re: 1.5, Hx: -0.7, cx: -0.12 }, warrior: { Rx: 0.55, Rz: 0.45, Re: 1.25, Hx: -0.35, Hy: 0.75, two: 1, cx: -0.18, hy: -0.18 }, archer: { aimbow: 1 }, assassin: { hy: -0.28, cx: -0.4, nx: 0.35, Rx: 0.9, Rz: 0.75, Re: 1.2, Hx: -1.1, Lx: 1.25, Lz: 0.25, Le: 1.4, Gx: -1.5 }, brute: { hy: -0.24 + wave(t, 2.2, 0.02), cx: -0.5 + wave(t, 2.2, 0.03), nx: 0.42, Rx: 0.75, Rz: 0.55, Re: 0.85, Lx: 0.75, Lz: -0.55, Le: 0.85, ax: -0.16, bX: 0.16 } }[c]);
   },
   // Each hero celebrates in their own way
   win: (t, P, c) => {
@@ -107,6 +116,10 @@ export const HOLD = {
     if (c === 'warrior') set(P, { hy: -0.12 * k, cx: 0.16 * k + pump * 0.08 + b, nx: 0.4 * k, two: 0, Rx: 2.3 * k + pump * 0.45, Rz: 0.75 * k, Re: 0.55 - pump * 0.3, Hx: -0.6, Hy: 0, Lx: 1.35 * k, Lz: -1.0 * k, Le: 1.95 * k + pump * 0.15, ax: -0.18, bX: 0.18 });
     if (c === 'archer') set(P, { cy: -0.45 * k, ny: 0.5 * k, cz: -0.05, Lx: 0.3 * k, Lz: -0.42, Le: 0.4, Gx: -1.35 * k, iR: k, RX: 0.16 + soft((t - 1.3) / 0.25) * soft((1.9 - t) / 0.3) * 0.3, RY: 1.93, RZ: 0.2 + soft((t - 1.3) / 0.25) * soft((1.9 - t) / 0.3) * 0.35, hs: 0.05 * k, hz: 0.07 * k, az: 0.14, ax: 0.1 * k, bZ: -0.02, ap: -0.1 }); // a salute from the brow
     if (c === 'healer') set(P, { up: 0.14 * k + wave(t, 1.6, 0.05) * k, cx: 0.16 * k + b, nx: 0.3 * k, Rx: 1.7 * k, Rz: 0.75 * k, Re: 0.35, Hx: 0.05, Lx: 1.75 * k + wave(t, 1.8, 0.08), Lz: -0.75 * k, Le: 0.35, ap: -0.7 * k, bp: -0.8 * k, bY: 0.1 * k, bZ: -0.1 });
+    if (c === 'brute') { // beats its chest, then roars with both fists in the air
+      const u = t % 3.6, roar = soft((u - 2.0) / 0.3) * soft((3.4 - u) / 0.3), beat = (o) => 0.36 + max(0, sin(u * 11 + o)) * 0.24;
+      set(P, { two: 0, hy: -0.12 * k, cx: lerp(0.04, 0.3, roar) * k, nx: lerp(0.12, 0.4, roar) * k, cy: sin(u * 11) * 0.09 * (1 - roar) * k, ax: -0.16, bX: 0.16, iR: k * (1 - roar), RX: 0.17, RY: 1.5, RZ: beat(0), iL: k * (1 - roar), LX: -0.17, LY: 1.5, LZ: beat(PI), Rx: 1.9 + wave(t, 19, 0.05), Rz: 0.95, Re: 0.75, Lx: 1.9 + wave(t, 17, 0.05), Lz: -0.95, Le: 0.75 });
+    }
     if (c === 'assassin') { const f = soft(t / 0.62); set(P, { by: 0, bx: t < 0.62 ? f * TAU : 0, up: t < 0.62 ? sin(f * PI) * 1.1 + (1 - cos(f * TAU)) * 0.8 : 0, hy: -0.46 * soft((t - 0.5) / 0.2), cx: -0.5, nx: 0.55, ax: -0.05, az: 0.36, bX: 0.32, bZ: -0.3, bp: -0.8, Rx: -0.9, Rz: 0.75, Re: 0.25, Hx: -1.3, iL: t > 0.6 ? 1 : 0, LX: -0.12, LY: 0.2, LZ: 0.5, Lx: 1.3, Le: 0.2, Gx: 0 }); } // a flip into a three-point landing
   },
 };
@@ -136,7 +149,7 @@ function leg(hip, knee, foot, x, y, z, pitch, tilt) {
 // ---- Arms -------------------------------------------------------------------------------------------
 const UP = 0.36, LOW = -HAND + 0.02, V = new THREE.Vector3(), Y = new THREE.Vector3(), Z = new THREE.Vector3(), X = new THREE.Vector3(), M = new THREE.Matrix4(), Q = new THREE.Quaternion(), Q2 = new THREE.Quaternion(), AX = new THREE.Vector3(1, 0, 0);
 function reach(arm, elbow, target, side, k) { // target in chest space; the elbow points down, back and out
-  V.copy(target).sub(arm.position); const D = clamp(V.length(), 0.16, UP + LOW - 0.004); V.normalize();
+  V.copy(target).sub(arm.position); const D = clamp(V.length() / arm.scale.x, 0.16, UP + LOW - 0.004); V.normalize();
   Y.copy(V).negate(); Z.set(side * 0.55, -0.75, 0.6); Z.addScaledVector(Y, -Z.dot(Y)).normalize(); X.crossVectors(Y, Z);
   const lift = acos(clamp((UP * UP + D * D - LOW * LOW) / (2 * UP * D), -1, 1)), bend = PI - acos(clamp((UP * UP + LOW * LOW - D * D) / (2 * UP * LOW), -1, 1));
   Q.setFromRotationMatrix(M.makeBasis(X, Y, Z)).multiply(Q2.setFromAxisAngle(AX, -lift));
@@ -167,7 +180,7 @@ export function poseHero(h, p, dt, time, ground) {
 
   set(P, ZERO); P.aimbow = 0; const S = STAND[h.cls]; set(P, S);
   const stride = 0.9 + 0.36 * sp, duty = lerp(0.62, 0.31, run), A = (stride * duty) / 2;
-  const last = h.u ?? 0; h.u = last + (dir * sp * dt) / stride; h.struck = 0;
+  const last = h.u ?? 0; h.u = last + (dir * sp * dt) / (stride * h.size); h.struck = 0;
   if (moving > 0.6) { const n = Math.floor(h.u * 2), o = Math.floor(last * 2); if (n !== o) h.struck = n & 1 ? 1 : -1; } // a foot just came down: 1 right, -1 left
   step(h.u, A, duty, lerp(0.09, 0.3, run), run, FA); step(h.u + 0.5, A, duty, lerp(0.09, 0.3, run), run, FB);
   const swing = clamp((FA.d - FB.d) / (2 * A || 1), -1, 1) * dir * moving, under = -0.05 * run, idle = 1 - moving, breath = sin(time * 1.7 + h.root.id);
@@ -177,6 +190,7 @@ export function poseHero(h, p, dt, time, ground) {
   P.hw = P.hw * idle + h.hw - swing * 0.17; P.hx = -run * 0.06 * dir;
   const lean = (h.lean = lerp(h.lean || 0, clamp((sp - (h.was || 0)) / (dt || 1), -30, 30) * 0.01, ease(5, dt))); h.was = sp;
   P.cx += -lerp(0.03, 0.2, run) * moving * dir - lean + breath * 0.014 * idle + run * 0.03 * cos(4 * PI * h.u); P.cy = P.cy * idle - h.hw - (fight ? 0 : 0) + swing * (0.17 + 0.22 * run); P.cz = -P.hz * 0.8;
+  if (h.cls === 'brute') { P.hy -= 0.045 * moving * (1 + cos(4 * PI * (h.u - duty / 2))); P.hz -= swing * 0.07; P.hs += swing * 0.035; P.cz = -P.hz * 0.8 + swing * 0.05; } // all its weight goes into every step
   P.bz = clamp(h.turnV * sp * 0.012, -0.22, 0.22) * (fight ? 0.3 : 1);
   // Arms swing against the legs, bent more the faster it goes, and less with a heavy weapon
   const heavy = h.cls === 'knight' || h.cls === 'assassin' ? 0.6 : h.cls === 'warrior' ? 0.25 : STAFF[h.cls] ? 0.5 : 1, amp = lerp(0.42, 0.85, run) * moving;
@@ -225,8 +239,8 @@ function aim(P, k, d) {
 }
 function apply(h, p, P, dt, time, s) {
   const b = h.body;
-  b.rotation.set(P.bx, P.by, P.bz); b.position.set(0, P.up, 0);
-  if (p.tumble !== undefined) { b.rotation.x = p.tumble; b.position.set(0, p.centre - cos(p.tumble), -sin(p.tumble)); } // thrown through the air, turning about the middle
+  b.rotation.set(P.bx, P.by, P.bz); b.position.set(0, P.up * h.size, 0);
+  if (p.tumble !== undefined) { b.rotation.x = p.tumble; b.position.set(0, p.centre + (h.size - 1) * 0.35 - h.size * cos(p.tumble), -h.size * sin(p.tumble)); } // thrown through the air, turning about the middle
   h.hips.position.set(P.hs, HIP + P.hy, -P.hf); h.hips.rotation.set(P.hx, P.hw, P.hz);
   h.chest.rotation.set(P.cx, P.cy, P.cz); h.head.rotation.set(clamp(P.nx, -0.8, 0.8), clamp(P.ny, -1.2, 1.2), P.nz);
   const hip = HIP + P.hy;
@@ -251,7 +265,7 @@ function apply(h, p, P, dt, time, s) {
   if (h.nock) { h.nock.visible = s.drawn > 0.25; h.nock.position.set(0.06, lerp(1.46, 1.55, s.drawn), -lerp(0.5, 0.02, s.drawn) - 0.42); }
 }
 
-// ---- The Frost King -----------------------------------------------------------------------------------
+// ---- The Grave King -----------------------------------------------------------------------------------
 import { BOSS } from './models.js';
 export function poseKing(o, e, dt, time) {
   const sp = dt > 0 ? min(6, hypot(e.x - (o.px ?? e.x), e.z - (o.pz ?? e.z)) / dt) : 0; o.px = e.x; o.pz = e.z;
@@ -259,15 +273,18 @@ export function poseKing(o, e, dt, time) {
   const mv = soft(o.sp / 1.5), sL = sin(o.u * TAU), cL = cos(o.u * TAU), k = o.do, t = k ? (k.t += dt) : 0; if (k && t > k.len) o.do = null;
   let hy = -0.12 - abs(sL) * 0.1 * mv + sin(time * 1.3) * 0.03, cx = -0.2, cy = sL * 0.16 * mv, L = 0.25 - sL * 0.5 * mv, R = 0.25 + sL * 0.5 * mv, eL = 0.55, eR = 0.55, out = 0.28 + sin(time * 1.3) * 0.02, nx = 0.12;
   if (k?.k === 'slam') { const up = soft(t / (k.hit * 0.72)), hit = soft((t - k.hit * 0.82) / (k.hit * 0.18)), back = soft((t - k.hit - 0.45) / 0.6), w = up * (1 - back); cx = lerp(cx, lerp(0.42, -0.85, hit), w); L = R = lerp(L, lerp(2.9, 0.75, hit), w); eL = eR = lerp(eL, lerp(0.9, 0.1, hit), w); out = lerp(out, 0.05, w); hy -= hit * 0.5 * (1 - back); nx = lerp(nx, lerp(-0.2, 0.45, hit), w); }
-  if (k?.k === 'hurl') { const up = soft(t / 0.7), hit = soft((t - 0.72) / 0.2), back = soft((t - 1.1) / 0.5), w = up * (1 - back); cy = lerp(cy, lerp(-0.9, 0.8, hit), w); cx = lerp(cx, lerp(0.25, -0.5, hit), w); R = lerp(R, lerp(2.6, 1.3, hit), w); eR = lerp(eR, lerp(1.2, 0.1, hit), w); L = lerp(L, 1.0 - hit, w); if (o.rock) o.rock.visible = t < 0.8; }
+  let lift = 0, tilt = sL * 0.07 * mv + sin(time * 0.9) * 0.02; R -= 0.12; eR = 0.3; // the club drags, and he rolls from foot to foot
+  if (k?.k === 'orbs') { const up = soft(t / 0.6), hit = soft((t - k.hit * 0.62) / 0.2), back = soft((t - k.hit * 0.62 - 0.5) / 0.5), w = up * (1 - back); cy = lerp(cy, lerp(0.75, -0.6, hit), w); cx = lerp(cx, lerp(0.3, -0.5, hit), w); L = lerp(L, lerp(2.9, 1.35, hit), w); eL = lerp(eL, lerp(0.7, 0.05, hit), w); nx = lerp(nx, lerp(0.35, 0.3, hit), w); }
+  if (k?.k === 'stomp') { const up = soft(t / (k.hit * 0.75)), hit = soft((t - k.hit * 0.86) / (k.hit * 0.14)), back = soft((t - k.hit - 0.4) / 0.5), w = up * (1 - back); lift = up * (1 - hit) * 1.05; tilt += lift * 0.16; cx = lerp(cx, lerp(0.3, -0.7, hit), w); out = lerp(out, lerp(1.35, 0.7, hit), w); L = R = lerp(L, lerp(0.5, 0.2, hit), w); hy -= hit * 0.38 * (1 - back); nx = lerp(nx, lerp(0.4, 0.5, hit), w); }
+  if (k?.k === 'grip') { const h = k.hit, reach = soft(t / 0.35), up = soft((t - h * 0.62) / (h * 0.22)), hit = soft((t - h * 0.88) / (h * 0.12)), back = soft((t - h - 0.5) / 0.6), w = reach * (1 - back), sh = sin(t * 37) * 0.04 * (1 - up); cx = lerp(cx, lerp(lerp(0.22, 0.45, up), -0.9, hit), w); L = lerp(L, lerp(lerp(1.5 + sh, 2.9, up), 0.75, hit), w); R = lerp(R, lerp(lerp(1.4 - sh, 2.9, up), 0.75, hit), w); eL = eR = lerp(eL, lerp(lerp(0.25, 0.9, up), 0.1, hit), w); out = lerp(out, lerp(0.85, 0.05, up), w); hy -= hit * 0.55 * (1 - back) + reach * (1 - up) * 0.2; nx = lerp(nx, lerp(0.35, 0.45, hit), w); }
   if (k?.k === 'roar') { const w = soft(t / 0.35) * soft((k.len - t) / 0.4); cx = lerp(cx, 0.5, w) + sin(t * 42) * 0.02 * w; out = lerp(out, 1.25, w); L = R = lerp(L, 0.6, w); nx = lerp(nx, 0.6, w); hy -= 0.15 * w; }
   const fall = k?.k === 'die' ? t : 0; if (fall) { const a = soft(fall / 0.8); hy -= a * 0.85; cx = lerp(cx, -0.75, a); L = R = 0.2; out = 0.5; nx = -0.5; }
   o.root.position.set(e.x, e.y - (1 - soft(o.age)) * 5.6 - (fall > 1.1 ? (fall - 1.1) ** 2 * 3.5 : 0), e.z);
   o.yaw = (o.yaw ?? e.yaw) + wrap(e.yaw - (o.yaw ?? e.yaw)) * ease(4, dt); o.root.rotation.y = o.yaw;
-  o.hips.position.y = BOSS.hip + hy; o.hips.position.x = -cL * 0.12 * mv; o.chest.rotation.set(cx, cy, cL * 0.06 * mv); o.head.rotation.x = nx; o.chest.scale.setScalar(1 + o.pop * 0.25);
+  o.hips.position.y = BOSS.hip + hy; o.hips.position.x = -cL * 0.12 * mv; o.chest.rotation.set(cx, cy, cL * 0.06 * mv + tilt); o.head.rotation.x = nx; o.chest.scale.setScalar(1 + o.pop * 0.25);
   o.armL.rotation.set(L, 0, -out); o.armR.rotation.set(R, 0, out); o.elbowL.rotation.x = eL; o.elbowR.rotation.x = eR;
   for (const [hip, knee, foot, s, c] of [[o.legL, o.kneeL, o.footL, sL, cL], [o.legR, o.kneeR, o.footR, -sL, -cL]]) {
-    const y = -(BOSS.hip + hy) + BOSS.sole + max(0, c) * 0.42 * mv, z = s * 0.72 * mv, D = min(hypot(y, z), BOSS.thigh + BOSS.shin - 0.01), a = atan2(z, -y), up = acos(clamp((BOSS.thigh ** 2 + D * D - BOSS.shin ** 2) / (2 * BOSS.thigh * D), -1, 1)), bend = acos(clamp((BOSS.thigh ** 2 + BOSS.shin ** 2 - D * D) / (2 * BOSS.thigh * BOSS.shin), -1, 1)) - PI;
+    const y = -(BOSS.hip + hy) + BOSS.sole + max(0, c) * 0.42 * mv + (hip === o.legR ? lift : 0), z = s * 0.72 * mv + (hip === o.legR ? lift * 0.35 : 0), D = min(hypot(y, z), BOSS.thigh + BOSS.shin - 0.01), a = atan2(z, -y), up = acos(clamp((BOSS.thigh ** 2 + D * D - BOSS.shin ** 2) / (2 * BOSS.thigh * D), -1, 1)), bend = acos(clamp((BOSS.thigh ** 2 + BOSS.shin ** 2 - D * D) / (2 * BOSS.thigh * BOSS.shin), -1, 1)) - PI;
     hip.rotation.set(a + up, 0, 0); knee.rotation.x = bend; foot.rotation.x = -(a + up) - bend;
   }
   const n = Math.floor(o.u * 2); o.stomped = o.n !== undefined && n !== o.n && mv > 0.5; o.n = n;

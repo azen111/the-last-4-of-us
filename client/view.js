@@ -1,21 +1,22 @@
 // PROTOTYPE - NOT FOR PRODUCTION
 // Draws the island and everyone on it from plain numbers. Knows nothing about the network.
 import * as THREE from 'three';
-import { height, WALK_R, PLAZA_R } from '../shared/world.js';
+import { height, WALK_R, PLAZA_R, WARD_R } from '../shared/world.js';
 import { HEROES } from '../config.js';
 import * as M from './models.js';
 import * as X from './surface.js';
 import * as R from './rig.js';
 import { Film } from './scenes.js';
+import { Post } from './post.js';
 
 const { lerp, ease } = R;
 const turn = (a, b, t) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * t;
 const NIGHT = 0x43506b, FOG = 0.0145, SKYLIGHT = 1.0, MOONLIGHT = 2.2, PRINTS = 200;
 // What each graphics level draws. A phone starts on mid.
 const LEVEL = {
-  low: { simple: true, shadow: 0, reach: 0, lamps: 1, grass: 0, meadow: 0, ratio: 1.1, mist: 0, flakes: 350 },
-  mid: { simple: false, shadow: 1024, reach: 19, lamps: 1, grass: 3000, meadow: 40, ratio: 1.5, mist: 6, flakes: 750 },
-  high: { simple: false, shadow: 2048, reach: 32, lamps: 2, grass: 8500, meadow: 60, ratio: 1.5, mist: 16, flakes: 1900 },
+  low: { simple: true, shadow: 0, reach: 0, lamps: 1, grass: 0, meadow: 0, ratio: 1.1, mist: 0, flakes: 350, glow: 0 },
+  mid: { simple: false, shadow: 1024, reach: 19, lamps: 1, grass: 3000, meadow: 40, ratio: 1.5, mist: 6, flakes: 750, glow: 4 },
+  high: { simple: false, shadow: 1536, reach: 28, lamps: 2, grass: 8500, meadow: 60, ratio: 1.5, mist: 16, flakes: 1900, glow: 5 },
 };
 
 function softDot() {
@@ -42,14 +43,15 @@ export class View {
   constructor(canvas, level) {
     this.level = level; this.q = LEVEL[level]; const low = (this.low = level !== 'high');
     X.setSimple(this.q.simple); M.setup(low);
-    this.r = new THREE.WebGLRenderer({ canvas, antialias: level !== 'low', powerPreference: 'high-performance' });
+    this.r = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
     this.maxRatio = this.q.ratio;
     this.ratio = Math.min(devicePixelRatio || 1, this.maxRatio);
-    this.r.setPixelRatio(this.ratio);
+    this.maxSharp = this.ratio; this.r.setPixelRatio(this.ratio);
     this.r.toneMapping = THREE.ACESFilmicToneMapping;
     this.r.toneMappingExposure = 1.3;
     this.r.shadowMap.enabled = !!this.q.shadow;
     this.r.shadowMap.type = THREE.PCFShadowMap;
+    this.post = this.q.glow ? new Post(this.r, { steps: this.q.glow }) : null;
     this.cam = new THREE.PerspectiveCamera(62, 1, 0.1, 420);
     this.dot = softDot(); this.circle = runeCircle(); this.fadeUp = fadeUp(); this.film = null;
     this.slow = 0;
@@ -58,10 +60,29 @@ export class View {
   }
   resize() {
     const w = Math.max(1, this.r.domElement.clientWidth), h = Math.max(1, this.r.domElement.clientHeight);
-    this.r.setSize(w, h, false);
+    this.r.setSize(w, h, false); this.post?.resize(w * this.maxSharp, h * this.maxSharp);
     this.cam.aspect = w / h;
-    this.cam.fov = w < h ? 76 : 62;
+    this.fov = this.cam.fov = w < h ? 76 : 62;
     this.cam.updateProjectionMatrix();
+  }
+  draw(s = this.scene) {
+    const sh = this.r.shadowMap; sh.autoUpdate = !this.lazy; if (this.lazy && (this.odd = !this.odd)) sh.needsUpdate = true;
+    if (this.post) this.post.render(s, this.cam, { time: this.clock || 0, evil: this.gloom || 0, fear: this.fear || 0 }); else this.r.render(s, this.cam);
+    for (const p of this.r.info.programs) if (!p.kept) { p.kept = true; p.usedTimes++; } // else a spell's shader is thrown away with it and built again next time, which stutters
+  }
+  // Draws one of everything once while the match loads, so nothing has to be prepared in the middle of a fight
+  warm() {
+    const g = new THREE.Group(), s = this.scene, box = new THREE.PlaneGeometry(0.1, 0.1), B = (o) => new THREE.Mesh(box, new THREE.MeshBasicMaterial(o)), add = THREE.AdditiveBlending, D = THREE.DoubleSide;
+    for (const k of ['z', 'c', 's', 'b']) g.add(M.enemy(k).root);
+    g.add(M.witch().root, M.runeStone(), M.trace(this.circle), M.darkCrystal(), this.tag('.', '#fff'));
+    for (const map of [undefined, this.dot]) for (const side of [THREE.FrontSide, D]) for (const fog of [true, false]) g.add(B({ map, side, fog, transparent: true }));
+    g.add(B({}), B({ side: D }), new THREE.Mesh(box, new THREE.MeshStandardMaterial({ flatShading: true })), new THREE.Mesh(box, new THREE.MeshStandardMaterial({})));
+    const bare = new THREE.BufferGeometry(); bare.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 0.1, 0, 0, 0, 0.1, 0], 3)); for (const fog of [true, false]) g.add(new THREE.Mesh(bare, new THREE.MeshBasicMaterial({ fog, side: D, transparent: true, blending: add })));
+    g.add(new THREE.Sprite(new THREE.SpriteMaterial({ map: this.dot, blending: add })), new THREE.Line(box, new THREE.LineBasicMaterial({ transparent: true })));
+    this.hagReady = M.witch(); const clear = X.seeThrough(X.solidMaterial(), 3, 5.4); this.trash.push({ geometry: { dispose() {} }, material: clear }); for (const r of [this.hagReady.root, this.portal.root]) r.traverse((o) => { if (o.material?.vertexColors && !o.material.transparent) o.material = clear; }); // both fade out right in front of the camera g.add(this.hagReady.root);
+    this.storm.visible = this.gateSeal.visible = true; g.traverse((o) => { o.frustumCulled = false; }); g.position.set(0, 2, -6); s.add(g);
+    this.cam.position.set(0, 3, 0); this.cam.lookAt(0, 2, -6); this.cam.updateMatrixWorld(); this.aimMoon({ x: 0, y: 0, z: -6 }); this.draw(s);
+    this.storm.visible = this.gateSeal.visible = false; s.remove(g); g.remove(this.hagReady.root);
   }
   floor(x, z) { return height(x, z) + steps(x, z); }
   /** Starts one of the short films in scenes.js */
@@ -89,7 +110,7 @@ export class View {
     s.environment = this.env; s.environmentIntensity = 1.6;
   }
   build(world, players, you) {
-    this.clear(); this.film = null; this.bolt = 0; this.gloom = 0; this.dying = []; this.resize();
+    this.clear(); this.film = null; this.calm = (this.clock || 0) + 5; this.bolt = 0; this.gloom = 0; this.dying = []; this.resize();
     const s = (this.scene = new THREE.Scene());
     this.world = world; this.you = you;
     s.fog = new THREE.FogExp2(NIGHT, FOG);
@@ -108,7 +129,7 @@ export class View {
     const worn = new Float32Array(p.count);
     for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i); p.setY(i, height(x, z)); worn[i] = path(x, z); }
     g.setAttribute('path', new THREE.BufferAttribute(worn, 1)); g.computeVertexNormals();
-    const ground = new THREE.Mesh(g, X.groundMaterial()); ground.receiveShadow = true;
+    const ground = new THREE.Mesh(g, X.groundMaterial()); ground.receiveShadow = true; ground.renderOrder = 1; // after what stands on it
     this.sea = new THREE.Mesh(new THREE.CircleGeometry(400, 48).rotateX(-Math.PI / 2), X.seaMaterial());
     this.sea.position.y = 0.2;
     s.add(ground, this.sea);
@@ -142,7 +163,7 @@ export class View {
     this.portal = M.portal(); this.portal.root.position.y = height(0, 0); s.add(this.portal.root);
 
     this.heroes = players.map((pl, i) => this.addHero(pl, i !== you));
-    this.enemies = new Map(); this.looseMesh = new Map(); this.shots = new Map(); this.crystals = [];
+    this.enemies = new Map(); this.looseMesh = new Map(); this.shots = new Map(); this.taken = new Set(); this.flying = new Map(); this.traces = new Map(); this.crystals = []; this.hag = this.beacon = null;
     this.effects = [];
     this.bits = new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.62), new THREE.MeshBasicMaterial({ color: 0xffffff }), 260);
     this.bits.frustumCulled = false;
@@ -164,6 +185,12 @@ export class View {
     const mg = new THREE.BufferGeometry(); mg.setAttribute('position', new THREE.Float32BufferAttribute(mp, 3));
     this.motes = new THREE.Points(mg, new THREE.PointsMaterial({ map: this.dot, color: 0xb98bff, size: 0.16, transparent: true, opacity: 0.6, depthWrite: false, blending: THREE.AdditiveBlending }));
     s.add(this.motes);
+    this.storm = X.storm(); this.storm.visible = false; s.add(this.storm); this.trash.push(this.storm);
+    // What the witch shuts the portal with: a turning sign and black thorns across the gate
+    this.gateSeal = new THREE.Group(); this.gateSeal.visible = false; this.gateSeal.position.y = height(0, 0) + 4.4;
+    for (const z of [0.35, -0.35]) { const o = new THREE.Mesh(new THREE.PlaneGeometry(7.6, 7.6), new THREE.MeshBasicMaterial({ map: this.circle, color: 0xff2fd0, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false })); o.position.z = z; this.gateSeal.add(o); }
+    for (let i = 0; i < 9; i++) { const a = i * 0.7 + 0.2, o = new THREE.Mesh(new THREE.ConeGeometry(0.24, 8.4, 6), new THREE.MeshStandardMaterial({ color: 0x1a0626, roughness: 0.5, emissive: 0x3c0a5e })); o.rotation.z = a; o.position.set(Math.sin(a) * 0.6, Math.cos(a) * -0.6, (i % 3 - 1) * 0.3); this.gateSeal.add(o); }
+    s.add(this.gateSeal); this.warm();
   }
   clear() {
     if (!this.scene) return;
@@ -270,21 +297,22 @@ export class View {
     this.burst(x, height(x, z) + 1.3, z, 0xe6dcff, 5, 3, 0.1);
     this.scene.remove(s.o); this.shots.delete(id);
   }
-  attack(i, yaw) {
+  attack(i, yaw, blow) {
     const h = this.heroes[i], a = HEROES[h.cls].attack; h.face = yaw; h.faceT = 0.38; h.aimT = 1.3; h.sinceShot = 0;
     const n = (h.swings = h.lastSwing > this.clock - 1.4 ? h.swings + 1 : 0); h.lastSwing = this.clock;
-    const set = { knight: 3, warrior: 2, wizard: 2, healer: 2, assassin: 3 }[h.cls]; if (set) R.play(h, (h.cls === 'healer' ? 'wizard' : h.cls) + ((n % set) + 1));
+    const set = { knight: 3, warrior: 2, wizard: 2, healer: 2, assassin: 3, brute: 3 }[h.cls], k = blow ?? n % set; if (set) R.play(h, (h.cls === 'healer' ? 'wizard' : h.cls) + (k + 1));
     if (a.type !== 'melee') return;
-    const c = { warrior: 0xffb08a, knight: 0xbfe0ff, assassin: 0xe8ecf6 }[h.cls], k = n % set;
+    if (h.cls === 'brute') return this.fist(h, yaw, a, k);
+    const c = { warrior: 0xffb08a, knight: 0xbfe0ff, assassin: 0xe8ecf6 }[h.cls];
     setTimeout(() => this.scene && this.slash(i, yaw, a.reach, c, k === 1 ? -1 : 1, h.cls === 'warrior' ? (k ? 0.12 : 1.1) : h.cls === 'assassin' ? (k === 2 ? 1.0 : k ? -0.4 : 0.4) : k === 2 ? 0.9 : k ? 0.22 : -0.22), h.cls === 'warrior' ? 110 : 60);
   }
   // ---- Special moves: the wind-up, then the thing itself ----
   cast(i, yaw) {
-    const h = this.heroes[i], p = h.root.position, c = { wizard: 0xff8a3c, healer: 0xffd97a, archer: 0x7dffa8, warrior: 0xff7a4a, knight: 0x6fb4ff, assassin: 0x9aa4b8 }[h.cls], wind = HEROES[h.cls].special.wind;
+    const h = this.heroes[i], p = h.root.position, c = { wizard: 0xff8a3c, healer: 0xffd97a, archer: 0x7dffa8, warrior: 0xff7a4a, knight: 0x6fb4ff, assassin: 0x9aa4b8, brute: 0xffa648 }[h.cls], wind = HEROES[h.cls].special.wind;
     R.play(h, 'cast_' + h.cls); h.face = yaw; h.faceT = wind + 0.5; h.aimT = 1.3 + wind;
     if (h.cls === 'wizard' || h.cls === 'healer') this.sign(p.x, p.z, h.cls === 'healer' ? 2.2 : 1.7, c, 1.2);
     if (h.cls === 'assassin') this.puff(p.x, p.z, 1.1);
-    for (let k = 0; k < 14 && h.cls !== 'knight' && h.cls !== 'assassin'; k++) { const a = Math.random() * 6.3, d = 1.2 + Math.random() * 1.2; setTimeout(() => this.scene && this.drawIn(p.x + Math.cos(a) * d, p.y + 0.3 + Math.random() * 2, p.z + Math.sin(a) * d, p.x, p.y + (h.cls === 'archer' ? 1.5 : 2.6), p.z, c), k * wind * 40); }
+    for (let k = 0; k < 14 && !['knight', 'assassin', 'brute'].includes(h.cls); k++) { const a = Math.random() * 6.3, d = 1.2 + Math.random() * 1.2; setTimeout(() => this.scene && this.drawIn(p.x + Math.cos(a) * d, p.y + 0.3 + Math.random() * 2, p.z + Math.sin(a) * d, p.x, p.y + (h.cls === 'archer' ? 1.5 : 2.6), p.z, c), k * wind * 40); }
   }
   loose(i, yaw) { const h = this.heroes[i]; h.face = yaw; h.faceT = 0.45; h.sinceShot = 0; const p = h.root.position; this.ring(p.x, p.z, 2.6, 0x7dffa8, 0.35); this.burst(p.x - Math.sin(yaw), p.y + 1.5, p.z - Math.cos(yaw), 0x9dffb8, 12, 5, 0.12); }
   spin(i) {
@@ -303,25 +331,134 @@ export class View {
     const o = new THREE.Mesh(new THREE.PlaneGeometry(0.5, len).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: this.dot, color: 0xdfe6ff, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending })); o.position.set(p.x - Math.sin(yaw) * len * 0.5, p.y + 1, p.z - Math.cos(yaw) * len * 0.5); o.rotation.y = yaw; this.add(o, 0.35, (k) => { o.material.opacity = 1 - k; o.scale.x = 1.6 - k; });
     setTimeout(() => { if (!this.scene) return; this.slash(i, yaw, 3, 0xffffff, 1, 0.7); this.slash(i, yaw, 3, 0xffffff, -1, -0.7); }, 300);
   }
+  // ---- The Brute: stone fists, and whatever is in them ----
+  fist(h, yaw, a, k) {
+    setTimeout(() => {
+      if (!this.scene) return; const p = h.root.position, smash = k === 2, d = smash ? a.smash.ahead : 1.9, x = p.x - Math.sin(yaw) * d, z = p.z - Math.cos(yaw) * d;
+      if (smash) { this.ring(x, z, a.smash.radius, 0xffc08a, 0.45); this.burst(x, this.floor(x, z) + 0.2, z, 0xdfe9ff, 22, 7, 0.22); this.puff(x, z, 2); this.onPound?.(x, z, 0.5); return; }
+      const o = new THREE.Mesh(new THREE.RingGeometry(0.5, 0.72, 24), new THREE.MeshBasicMaterial({ color: 0xffd2a0, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending })); o.position.set(x, p.y + 1.75, z); o.rotation.y = yaw; // the air gives way in front of the fist
+      this.add(o, 0.24, (t) => { o.scale.setScalar(0.35 + t * 1.5); o.material.opacity = (1 - t) * 0.7; }); this.burst(x, p.y + 1.7, z, 0xffe0b0, 6, 5, 0.1);
+    }, k === 2 ? 210 : 170);
+  }
+  grab(i, id) { // the monster's own model goes into the hands; with none, a lump of ice comes out of the ground
+    const h = this.heroes[i], p = h.root.position, yaw = h.face ?? h.yaw ?? 0; this.unload(h); let o = this.enemies.get(id);
+    if (id) { this.taken.add(id); this.enemies.delete(id); if (!o) return; }
+    else { const m = new THREE.Mesh(new THREE.IcosahedronGeometry(0.72, 1), new THREE.MeshStandardMaterial({ color: 0x9cc8e4, roughness: 0.25, flatShading: true })); m.castShadow = true; o = { root: new THREE.Group(), ice: m }; o.root.add(m); const x = p.x - Math.sin(yaw) * 1.5, z = p.z - Math.cos(yaw) * 1.5; o.root.position.set(x, this.floor(x, z) - 0.7, z); this.scene.add(o.root); }
+    h.load = { o, id, t: 0, from: o.root.position.clone(), turn: o.root.quaternion.clone(), dug: !!id };
+  }
+  unload(h) { const l = h.load; if (l) { this.scene.remove(l.o.root); h.load = null; } return l; }
+  letGo(i) { const l = this.unload(this.heroes[i]); if (!l) return; if (l.id) this.taken.delete(l.id); else this.burst(l.o.root.position.x, l.o.root.position.y, l.o.root.position.z, 0xbfe6ff, 12, 4, 0.2); }
+  // Lying across `at`, face up and struggling
+  carryBody(o, at, turn, time) {
+    const k = o.k, c = k === 'c' ? 0.55 : k ? 1.05 : 0; o.root.quaternion.copy(turn); o.root.position.set(0, c, 0).applyQuaternion(turn).multiplyScalar(-1).add(at);
+    if (!k) return; const w = (f, a, n = 0) => Math.sin(time * f + n) * a;
+    if (o.body) { o.body.rotation.set(0, 0, 0); o.body.position.y = 0; o.body.scale.setScalar(1); }
+    if (k === 'c') o.legs.forEach((l, n) => { l.rotation.z = w(23, 0.5, n * 1.9); }); else { o.armL.rotation.x = 1.6 + w(19, 0.8); o.armR.rotation.x = 1.6 + w(17, 0.8, 2); if (o.legL) { o.legL.rotation.x = w(21, 0.6); o.legR.rotation.x = w(21, 0.6, 3); } if (o.mat) { o.mat.opacity = 0.9; o.eye.opacity = 1; } }
+  }
+  drawLoad(h, dt, time) {
+    const l = h.load; if (!l) return; l.t += dt; const v = this.lv || (this.lv = { a: new THREE.Vector3(), b: new THREE.Vector3(), q: new THREE.Quaternion(), e: new THREE.Euler(0, 0, 0, 'YXZ') });
+    if (l.t > 3) { this.unload(h); return; } // the news of the throw was lost
+    h.root.updateMatrixWorld(true); h.handL.localToWorld(v.a.set(0, -0.16, 0)); h.handR.localToWorld(v.b.set(0, -0.16, 0)); v.a.add(v.b).multiplyScalar(0.5); v.a.y += l.o.k ? 0.2 : 0.3;
+    v.q.setFromEuler(v.e.set(l.o.k === 'c' ? Math.PI : 0, h.yaw + (l.o.k === 'c' ? Math.PI / 2 : 0), l.o.k && l.o.k !== 'c' ? Math.PI / 2 : 0));
+    const k = Math.min(1, Math.max(0, (l.t - 0.12) / 0.16)); if (k > 0 && !l.dug) { l.dug = true; this.burst(l.from.x, l.from.y + 0.8, l.from.z, 0xdfe9ff, 18, 6, 0.22); this.puff(l.from.x, l.from.z, 1.2); }
+    if (k <= 0) return; if (k < 1) { v.e.set(0, 0, 0); v.b.copy(l.from); if (l.o.k) v.b.y += l.o.k === 'c' ? 0.55 : 1.05; v.a.lerpVectors(v.b, v.a, k); v.q.slerpQuaternions(l.turn, v.q.clone(), k); }
+    this.carryBody(l.o, v.a, v.q, time); l.at = (l.at || new THREE.Vector3()).copy(v.a); l.q = (l.q || new THREE.Quaternion()).copy(v.q);
+  }
+  hurled(i, yaw, id, x, z, len) {
+    const h = this.heroes[i], l = this.unload(h); R.play(h, 'heave'); h.face = yaw; h.faceT = 0.55; h.aimT = 1.2; if (!l?.at) return;
+    const o = l.o, a = l.at.clone(), q = l.q.clone(), r = new THREE.Quaternion(), ax = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw)), at = new THREE.Vector3(), top = 1.1 + len * 2.2; this.flying.set(id || o, o);
+    this.add(o.root, len, (k) => { at.set(lerp(a.x, x, k), lerp(a.y, this.floor(x, z) + 0.6, k) + Math.sin(k * Math.PI) * top * (1 - k * 0.3), lerp(a.z, z, k)); r.setFromAxisAngle(ax, -k * (id ? 7.5 : 5)).multiply(q); this.carryBody(o, at, r, this.clock); if (Math.random() < 0.5) this.rise1(at.x, at.y, at.z, id ? 0xffc890 : 0xbfe6ff, 0.6); }, () => { this.flying.delete(id || o); });
+  }
+  land(x, z, r, ice) {
+    const y = this.floor(x, z); this.ring(x, z, r * 1.15, ice ? 0xbfeaff : 0xffc08a, 0.5); this.burst(x, y + 0.3, z, ice ? 0xbfe6ff : 0xdfe9ff, ice ? 30 : 20, 8, 0.24); this.puff(x, z, 2.2); this.onPound?.(x, z, 0.8);
+  }
+  flat(secs, ids) { for (const id of ids) { const o = this.enemies.get(id); if (o) { o.flat = secs; o.flatFor = secs; } } }
   revived(a, b) { // the fallen hero climbs up, the friend pulls
     const h = this.heroes[a], q = this.heroes[b], p = h.root.position; R.play(h, 'rise'); if (b !== a) { R.play(q, 'helpup'); q.helpT = 0.95; q.helps = a; }
     this.sign(p.x, p.z, 1.8, 0x8dffb0, 1.1); this.ring(p.x, p.z, 3, 0x8dffb0, 0.7); for (let k = 0; k < 22; k++) this.rise1(p.x + (Math.random() - 0.5) * 1.6, p.y + 0.2, p.z + (Math.random() - 0.5) * 1.6, k % 3 ? 0x8dffb0 : 0xffffff, 2.8);
   }
-  // ---- The Frost King ----
+  // ---- The Grave King ----
   kingDo(id, k, len, hit) { const o = this.enemies.get(id); if (o) o.do = { k, t: 0, len, hit }; return o; }
-  hurl(id, x, z, r, len) {
-    const o = this.kingDo(id, 'hurl', 1.7); this.mark(x, z, r, len); if (!o) return;
-    const g = new THREE.IcosahedronGeometry(0.75, 1), m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0x9cc8e4, roughness: 0.25, flatShading: true })), from = new THREE.Vector3(); m.castShadow = true;
-    this.add(m, len, (k) => { const t = Math.max(0, (k - 0.52) / 0.48); if (!t) o.elbowR.localToWorld(from.set(0, -1.75, -0.1)); m.position.set(lerp(from.x, x, t), lerp(from.y, this.floor(x, z), t) + Math.sin(t * Math.PI) * 4.5, lerp(from.z, z, t)); m.scale.setScalar(Math.min(1, k * 5)); m.rotation.set(k * 9, k * 7, 0); });
+  orbs(id, at, r, len, gap) { // curses gather in the bone hand, then fly at everyone he can see
+    const o = this.kingDo(id, 'orbs', len + 0.9, len), from = new THREE.Vector3();
+    at.forEach(([x, z], n) => {
+      const T = len + n * gap, m = new THREE.Mesh(new THREE.IcosahedronGeometry(0.42, 1), new THREE.MeshBasicMaterial({ color: 0x1a0626 })), h = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.dot, color: 0xa83cff, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); h.scale.setScalar(3.4); m.add(h); this.mark(x, z, r, T);
+      if (o) this.add(m, T, (k) => { const s = k * T, go = len * 0.62 + n * 0.08, t = Math.max(0, (s - go) / (T - go)); if (!t) { o.elbowL.localToWorld(from.set(0, -1.5, -0.35)); from.x += Math.cos(s * 6 + n * 2.1) * 0.7; from.y += Math.sin(s * 6 + n * 2.1) * 0.7; } m.position.set(lerp(from.x, x, t), lerp(from.y, this.floor(x, z), t) + Math.sin(t * Math.PI) * (3 + n), lerp(from.z, z, t)); m.scale.setScalar(Math.min(1, k * 4)); if (Math.random() < 0.6) this.rise1(m.position.x, m.position.y, m.position.z, Math.random() < 0.5 ? 0x7a1fd1 : 0xc77dff, 0.5); });
+    });
   }
-  quake(x, z, r) { const y = this.floor(x, z); this.ring(x, z, r * 1.25, 0xbfeaff, 0.55); this.burst(x, y + 0.3, z, 0xbfe6ff, 26, 9, 0.3); this.burst(x, y + 0.2, z, 0xe8f2ff, 14, 5, 0.2); this.puff(x, z, 2.6); for (let i = 0; i < 9; i++) { const a = i * 0.7 + x, d = r * (0.35 + (i % 3) * 0.22), o = new THREE.Mesh(new THREE.ConeGeometry(0.22, 1.3 + (i % 3) * 0.4, 5), new THREE.MeshStandardMaterial({ color: 0x9fd0ee, roughness: 0.2, flatShading: true })); o.position.set(x + Math.cos(a) * d, y, z + Math.sin(a) * d); o.rotation.set(Math.sin(a) * 0.4, 0, -Math.cos(a) * 0.4); this.add(o, 1.5, (k) => { o.position.y = y + 0.35 - Math.max(0, k - 0.55) * 4 - (1 - Math.min(1, k * 14)) * 1.6; }); } }
-  kingFalls(id) { const o = this.enemies.get(id); if (!o) return; this.enemies.delete(id); o.do = { k: 'die', t: 0, len: 9 }; this.dying.push(o); const p = o.root.position; this.ring(p.x, p.z, 16, 0xbfeaff, 1); this.pillar(p.x, p.z, 2.4, 14, 0x9fe8ff, 1.2); }
+  wave(x, z, speed, reach) { // a low wall of dark fire, running outward
+    const len = (reach - 1) / speed, y = this.floor(x, z), g = new THREE.CylinderGeometry(1, 1, 1, 72, 1, true), w = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: this.fadeUp, color: 0xb04cff, transparent: true, depthWrite: false, side: THREE.DoubleSide })), p = g.attributes.position, top = Array.from({ length: p.count }, (_, i) => p.getY(i) > 0), edge = this.onGround(new THREE.RingGeometry(0.93, 1, 72), { color: 0x4a0f7a }); w.frustumCulled = false; w.renderOrder = 2;
+    this.add(edge, len, (k) => { const r = 1 + speed * k * len; this.lay(edge, x, z, r, 0, 0.12); edge.material.opacity = 0.9 * Math.min(1, (1 - k) * 5); });
+    this.add(w, len, (k) => { const r = 1 + speed * k * len; for (let i = 0; i < p.count; i++) p.setY(i, this.floor(x + p.getX(i) * r, z + p.getZ(i) * r) - y + (top[i] ? 1.0 : -0.05)); p.needsUpdate = true; w.position.set(x, y, z); w.scale.set(r, 1, r); w.material.opacity = Math.min(1, (1 - k) * 5); for (let n = 0; n < (this.low ? 1 : 3); n++) { const a = Math.random() * 6.3, X = x + Math.cos(a) * r, Z = z + Math.sin(a) * r; this.rise1(X, this.floor(X, Z) + 0.3, Z, Math.random() < 0.5 ? 0x7a1fd1 : 0xd9a6ff, 1.6); } });
+    this.quake(x, z, 3);
+  }
+  grip(id, x, z, r, radius, len) { // everything slides toward him, then the ground goes
+    this.kingDo(id, 'grip', len + 1.2, len); this.mark(x, z, r, len); this.sign(x, z, radius, 0x8a2be2, len, 0.2);
+    for (let n = 0; n < 5; n++) { const o = this.onGround(new THREE.RingGeometry(0.95, 1, 60), { color: 0xa44cff }); this.add(o, len, (k) => { const u = (k * 2.6 + n / 5) % 1; this.lay(o, x, z, radius * (1 - u) + 0.5, 0, 0.13); o.material.opacity = Math.sin(u * Math.PI) * 0.75 * Math.min(1, (1 - k) * 6); }); }
+    for (let n = 0; n < (this.low ? 24 : 50); n++) setTimeout(() => { if (!this.scene) return; const a = Math.random() * 6.3, d = 5 + Math.random() * (radius - 5), X = x + Math.cos(a) * d, Z = z + Math.sin(a) * d, y = this.floor(X, Z) + 0.3 + Math.random(); this.drawIn(X, y, Z, x + Math.cos(a) * d * 0.45, y + 0.5, z + Math.sin(a) * d * 0.45, Math.random() < 0.5 ? 0x7a1fd1 : 0xc77dff); }, Math.random() * len * 850);
+  }
+  // ---- The witch, played by the traitor ----
+  drawWitch(f, dt, time) {
+    const w = f.witch, on = w && !this.film; if (this.hag) this.hag.root.visible = !!on; if (this.beacon) this.beacon.visible = !!on; if (!on) return;
+    if (!this.hag) {
+      const o = (this.hag = this.hagReady); o.root.scale.setScalar(1.75); const t = this.tag('THE WITCH', '#ff9af2'); t.position.y = 2.75; t.scale.multiplyScalar(0.8); o.root.add(t); this.scene.add(o.root); o.tag = t; o.age = 0;
+      this.beacon = new THREE.Group(); const ring = this.onGround(new THREE.RingGeometry(0.965, 1, 90), { color: 0x74e0ff, opacity: 0.75 }), beam = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 3.4, 60, 24, 1, true), new THREE.MeshBasicMaterial({ color: 0x8fe8ff, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false }));
+      this.lay(ring, 0, 0, WARD_R, 0, 0.12); beam.position.y = 30; this.beacon.add(ring, beam); this.beacon.beam = beam; this.scene.add(this.beacon);
+    }
+    const o = this.hag, p = f.players[w.i], ground = this.floor(p.x, p.z), want = o.clawT > 0 ? o.clawYaw : p.yaw; o.age += dt; o.tag.visible = w.i !== this.you;
+    o.yaw = turn(o.yaw ?? p.yaw, want, ease(12, dt)); o.slump = lerp(o.slump || 0, w.stun && !(o.laughT > 0) ? 1 : 0, ease(8, dt)); o.laughT = Math.max(0, (o.laughT || 0) - dt); o.clawT = Math.max(0, (o.clawT || 0) - dt);
+    o.root.position.set(p.x, ground + Math.max(0, p.y - height(p.x, p.z)), p.z); o.root.rotation.y = o.yaw; R.poseWitch(o, o.age, time, o.laughT > 0 ? 1 : 0.35 * (1 - o.slump));
+    const sp = dt > 0 ? Math.min(12, Math.hypot(p.x - (o.px ?? p.x), p.z - (o.pz ?? p.z)) / dt) : 0; o.px = p.x; o.pz = p.z; o.sp = lerp(o.sp || 0, sp, ease(6, dt)); o.body.rotation.x = -o.sp * 0.035 - o.slump * 0.55; o.body.position.y -= o.slump * 0.3; if (o.slump > 0.05) o.head.rotation.x -= o.slump * 0.5;
+    if (o.clawT > 0) { const k = 1 - o.clawT / o.clawLen, up = Math.min(1, k / 0.5), hit = Math.max(0, Math.min(1, (k - 0.5) / 0.16)); for (const [arm, s] of [[o.armR, 1], [o.armL, -1]]) { arm.rotation.x = lerp(1.2, 2.7, up) - hit * 1.9; arm.rotation.z = s * (0.6 - hit * 0.9); } o.elbowL.rotation.x = o.elbowR.rotation.x = 0.7 - hit * 0.5; }
+    if (Math.random() < dt * (this.low ? 12 : 26)) { const a = Math.random() * 6.3; this.rise1(p.x + Math.cos(a) * 1.2, ground + 0.2 + Math.random() * 2.5, p.z + Math.sin(a) * 1.2, Math.random() < 0.6 ? 0x7a1fd1 : 0xff5cf0, 1.4); }
+    if (w.stun && !(o.laughT > 0) && Math.random() < dt * 14) { const a = time * 5; this.rise1(p.x + Math.cos(a), ground + 4.2, p.z + Math.sin(a), 0xffe08a, 0.3); }
+    this.beacon.beam.material.opacity = lerp(this.beacon.beam.material.opacity, w.open && !w.shut ? (0.13 + Math.sin(time * 6) * 0.03) * Math.min(1, Math.max(0.12, (this.cam.position.length() - 5) / 22)) : 0, ease(5, dt)); this.beacon.beam.visible = !!w.open; this.beacon.children[0].visible = !w.open; this.beacon.children[0].material.opacity = 0.55 + Math.sin(time * 3) * 0.2;
+  }
+  // The closing storm, the shut portal, and whoever is being pulled through it
+  drawStorm(f, dt, time) {
+    const w = !this.film && f.witch, o = this.storm, S = this.gateSeal; o.visible = !!w; if (!w) { S.visible = false; this.fear = lerp(this.fear || 0, 0, ease(4, dt)); return; }
+    this.stormR = Math.abs((this.stormR ?? 0) - w.storm) > 8 ? w.storm : lerp(this.stormR, w.storm, ease(4, dt)); const u = o.material.uniforms;
+    o.scale.set(this.stormR, 30, this.stormR); o.position.y = 13.5; u.uR.value = this.stormR; u.uA.value = lerp(u.uA.value, 1, ease(1.2, dt)); u.uB.value = this.bolt;
+    if (Math.random() < dt * (this.low ? 10 : 24)) { const me = f.players[this.you], a = Math.atan2(me.z, me.x) + (Math.random() - 0.5) * 1.1, r = this.stormR; this.rise1(Math.cos(a) * r, this.floor(Math.cos(a) * r, Math.sin(a) * r) + Math.random(), Math.sin(a) * r, Math.random() < 0.6 ? 0x7a1fd1 : 0xff5cf0, 3.4); }
+    const k = (S.k = lerp(S.k || 0, w.shut > 0 ? 1 : 0, ease(9, dt))); S.visible = k > 0.02; S.scale.setScalar(Math.max(0.02, k)); S.children[0].rotation.z = time * 0.9; S.children[1].rotation.z = -time * 0.9;
+    f.players.forEach((p, i) => { if (!(w.slip[i] > 0) || p.st !== 'up') return; const y = this.floor(p.x, p.z); for (let n = 0; n < 3; n++) if (Math.random() < dt * 40) { const a = time * 9 + n * 2.1, d = 1.1 * (1 - w.slip[i] * 0.6); this.drawIn(p.x + Math.cos(a) * d, y + Math.random() * 2, p.z + Math.sin(a) * d, p.x * 0.3, y + 4, 0, n ? 0x9ff0ff : 0xffffff); } });
+    const h = f.players[w.i], me = f.players[this.you], d = Math.hypot(h.x - me.x, h.z - me.z); this.fear = lerp(this.fear || 0, w.i !== this.you && me.st === 'up' ? Math.max(0, 1 - d / 17) : 0, ease(4, dt));
+  }
+  lightning(x, z, r, len) {
+    this.mark(x, z, r, len);
+    setTimeout(() => {
+      if (!this.scene) return; const y = this.floor(x, z);
+      for (let n = 0; n < 3; n++) { // a jagged ribbon, brighter in the middle
+        const pts = [], w = [0.34, 0.12, 0.1][n]; let a = x + (n ? (Math.random() - 0.5) * 7 : (Math.random() - 0.5) * 4), b = z + (Math.random() - 0.5) * 4; const N = 13, ax = a, bz = b;
+        for (let i = 0; i <= N; i++) { const k = i / N, j = i && i < N ? 1.5 * (1 - k * 0.5) : 0; a = lerp(ax, x, k) + (Math.random() - 0.5) * j; b = lerp(bz, z, k) + (Math.random() - 0.5) * j; const h = y + 34 * (1 - k); pts.push(a - w, h, b, a + w, h, b); }
+        const g = new THREE.BufferGeometry(), ix = []; for (let i = 0; i < N; i++) { const q = i * 2; ix.push(q, q + 1, q + 2, q + 1, q + 3, q + 2); } g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3)); g.setIndex(ix);
+        const o = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: new THREE.Color(n ? 0xb45cff : 0xf0dcff).multiplyScalar(this.post ? 5 : 1), transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false })); o.frustumCulled = false;
+        this.add(o, 0.34, (k) => { o.material.opacity = k < 0.2 || (k > 0.35 && k < 0.6) ? 1 : (1 - k) * 0.5; });
+      }
+      this.bolt = Math.max(this.bolt, 0.75); this.pillar(x, z, r * 0.7, 9, 0xd08bff, 0.45);
+    }, len * 1000);
+  }
+  sealed(on) { this.ring(0, 0, 10, on ? 0xff2fd0 : 0x9ff0ff, 0.7); this.burst(0, this.floor(0, 0) + 4.4, 0, on ? 0x7a1fd1 : 0xd8fbff, 50, 10, 0.24); }
+  claw(i, yaw, wind) { const o = this.hag; if (o) { o.clawT = o.clawLen = wind * 2; o.clawYaw = yaw; } setTimeout(() => { if (!this.scene) return; for (const [t, c, w] of [[0.5, 0xff5cf0, 1], [0, 0xb45cff, 1], [-0.45, 0x7a1fd1, -1]]) this.slash(i, yaw, 4.4, c, w, t); }, wind * 900); }
+  hex(i, x, z, r, len) {
+    const p = this.heroes[i].root.position, a = new THREE.Vector3(p.x, p.y + 3.4, p.z), m = new THREE.Mesh(new THREE.IcosahedronGeometry(0.4, 1), new THREE.MeshBasicMaterial({ color: 0x1a0626 })), h = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.dot, color: 0xff4be0, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); h.scale.setScalar(3.2); m.add(h); this.mark(x, z, r, len); if (this.hag) this.hag.clawT = 0;
+    this.add(m, len, (k) => { m.position.set(lerp(a.x, x, k), lerp(a.y, this.floor(x, z), k) + Math.sin(k * Math.PI) * 4, lerp(a.z, z, k)); if (Math.random() < 0.7) this.rise1(m.position.x, m.position.y, m.position.z, Math.random() < 0.5 ? 0x7a1fd1 : 0xff7af0, 0.4); });
+  }
+  snare(x, z, r, len, caught) {
+    this.sign(x, z, r, 0xc23cff, len + 0.4, 0.12); this.ring(x, z, r, 0xff5cf0, 0.5);
+    for (const i of caught) { const p = this.heroes[i].root.position.clone(); for (let n = 0; n < 7; n++) { const a = n * 0.9, o = new THREE.Mesh(new THREE.ConeGeometry(0.09, 1.7, 5), new THREE.MeshBasicMaterial({ color: n % 2 ? 0x4a1470 : 0x7a1fd1, transparent: true })); o.rotation.set(Math.cos(a) * -0.55, 0, Math.sin(a) * 0.55); this.add(o, len, (k) => { const u = Math.min(1, k * 8) * Math.min(1, (1 - k) * 6); o.position.set(p.x + Math.sin(a) * 0.62, p.y + u * 1.4 - 0.85, p.z + Math.cos(a) * 0.62); }); } }
+  }
+  blink(i, yaw, len) { const p = this.heroes[i].root.position, y = p.y; for (let n = 0; n < 9; n++) { const d = (n / 8) * len; setTimeout(() => this.scene && this.burst(p.x - Math.sin(yaw) * 0.4, y + 1.6, p.z - Math.cos(yaw) * 0.4, n % 2 ? 0x7a1fd1 : 0x1c0a26, 7, 4, 0.24), d * 22); } this.ring(p.x, p.z, 4, 0xb45cff, 0.4); }
+  stagger(i) { const p = this.heroes[i].root.position; this.ring(p.x, p.z, 7, 0xffe08a, 0.6); this.burst(p.x, p.y + 3, p.z, 0xffe08a, 34, 8, 0.16); this.pillar(p.x, p.z, 1.8, 9, 0xffd27a, 0.8); }
+  through(i) { const p = this.heroes[i].root.position; this.pillar(0, 0, 3.4, 18, 0x9ff0ff, 1.2); this.ring(p.x, p.z, 8, 0x9ff0ff, 0.8); this.burst(p.x, p.y + 1.2, p.z, 0xd8fbff, 40, 8, 0.18); }
+  quake(x, z, r) { const y = this.floor(x, z); this.ring(x, z, r * 1.25, 0xb45cff, 0.55); this.burst(x, y + 0.3, z, 0x8a3cd6, 26, 9, 0.3); this.burst(x, y + 0.2, z, 0xe8f2ff, 14, 5, 0.2); this.puff(x, z, 2.6); for (let i = 0; i < 9; i++) { const a = i * 0.7 + x, d = r * (0.35 + (i % 3) * 0.22), o = new THREE.Mesh(new THREE.ConeGeometry(0.2, 1.3 + (i % 3) * 0.4, 5), new THREE.MeshStandardMaterial({ color: i % 2 ? 0x3d1f52 : 0xb8ac8c, roughness: 0.6, flatShading: true })); o.position.set(x + Math.cos(a) * d, y, z + Math.sin(a) * d); o.rotation.set(Math.sin(a) * 0.4, 0, -Math.cos(a) * 0.4); this.add(o, 1.5, (k) => { o.position.y = y + 0.35 - Math.max(0, k - 0.55) * 4 - (1 - Math.min(1, k * 14)) * 1.6; }); } }
+  kingFalls(id) { const o = this.enemies.get(id); if (!o) return; this.enemies.delete(id); o.do = { k: 'die', t: 0, len: 9 }; this.dying.push(o); const p = o.root.position; this.ring(p.x, p.z, 16, 0xb45cff, 1); this.pillar(p.x, p.z, 2.4, 14, 0xc77dff, 1.2); }
   rise(id, x, z) { this.burst(x, height(x, z) + 0.2, z, 0x4a3a5e, 9, 4, 0.22); this.born = this.born || new Map(); this.born.set(id, 0); }
   die(id, x, z, k) {
     this.burst(x, height(x, z) + 1, z, k === 'zombie' ? 0x8fb46b : k === 'crawler' ? 0xb0475c : 0x8a5cd6, 14, 5, 0.2);
     this.drop(id);
   }
-  drop(id) { const e = this.enemies.get(id); if (e) { this.scene.remove(e.root); this.enemies.delete(id); } }
+  drop(id) { this.taken.delete(id); for (const h of this.heroes) if (h.load?.id === id) this.unload(h); const f = this.flying.get(id); if (f) { this.scene.remove(f.root); } const e = this.enemies.get(id); if (e) { this.scene.remove(e.root); this.enemies.delete(id); } }
   hit(id) { const e = this.enemies.get(id); if (e) { e.pop = 0.16; this.burst(e.root.position.x, e.root.position.y + 1.1, e.root.position.z, 0xffffff, 3, 3, 0.09); } }
 
   // ---- Every frame ---------------------------------------------------------------------------------
@@ -332,6 +469,7 @@ export class View {
     R.poseHero(h, q, dt, time, ground);
     h.rune.visible = !!p.carry; h.rune.position.y = 0.34 + Math.sin(time * 3) * 0.05;
     h.dome.visible = !!p.shield; h.dome.rotation.y = 0; h.dome.material.opacity = 0.17 + Math.sin(time * 8) * 0.05; h.dome.scale.setScalar(Math.max(0.05, h.wall || 0));
+    if (h.load) this.drawLoad(h, dt, time);
     this.skin(h, p.st === 'ghost' ? 'ghost' : p.hide ? 'shade' : 'solid');
     if (h.struck && p.st === 'up' && y - ground < 0.05 && !(this.film && h.held)) { this.print(x, z, h.yaw, h.struck, h.yaw); if (h.sp > 5.5 && !this.low) this.rise1(x, ground + 0.05, z, 0xdfe9ff, 0.8); }
     if (h.ghosts > 0) { h.ghosts -= dt; if ((h.ghostT = (h.ghostT || 0) - dt) <= 0) { h.ghostT = 0.045; this.after(h, 0x8a96b8); } }
@@ -357,14 +495,15 @@ export class View {
     this.prints.setMatrixAt(this.printN++ % PRINTS, m.m.compose(m.p.set(x, height(x, z) + 0.06, z), m.q, m.s)); this.prints.instanceMatrix.needsUpdate = true;
   }
   poseEnemy(o, e, dt, time) {
-    if (o.k === 'b') { R.poseKing(o, { ...e, y: this.floor(e.x, e.z) }, dt, time); if (o.stomped) { this.puff(e.x, e.z, 1.5); this.onStomp?.(e.x, e.z); } return; }
+    if (o.k === 'b') { R.poseKing(o, { ...e, y: this.floor(e.x, e.z) }, dt, time); if (Math.random() < dt * (o.rage ? 34 : 13) * (this.low ? 0.5 : 1)) { const a = Math.random() * 6.3, d = 0.6 + Math.random() * 1.1; this.rise1(e.x + Math.cos(a) * d, this.floor(e.x, e.z) + 0.3 + Math.random() * 3.4, e.z + Math.sin(a) * d, o.rage && Math.random() < 0.5 ? 0xff3c7a : Math.random() < 0.6 ? 0x7a1fd1 : 0x1c0a26, 1.6); } if (o.stomped) { this.puff(e.x, e.z, 1.5); this.onStomp?.(e.x, e.z); } return; }
     const sp = dt > 0 ? Math.min(9, Math.hypot(e.x - (o.px ?? e.x), e.z - (o.pz ?? e.z)) / dt) : 0;
     o.px = e.x; o.pz = e.z;
     o.sp = lerp(o.sp || 0, sp, ease(10, dt)); o.walk = (o.walk || o.root.id) + o.sp * dt * (o.k === 'c' ? 2.6 : 2.1);
     o.age = Math.min(1, (o.age ?? 0) + dt * 1.5);
     o.swing = Math.max(0, (o.swing || 0) - dt); o.pop = Math.max(0, (o.pop || 0) - dt);
     o.root.position.set(e.x, this.floor(e.x, e.z) - (1 - o.age) * 2.2, e.z);
-    o.root.rotation.y = o.yaw = turn(o.yaw ?? e.yaw, e.yaw, ease(10, dt));
+    o.flat = Math.max(0, (o.flat || 0) - dt); const lie = o.flat > 0 ? Math.min(1, (o.flatFor - o.flat) / 0.16, o.flat / 0.35) : 0; // knocked onto its back, then up again
+    if (!lie) o.yaw = turn(o.yaw ?? e.yaw, e.yaw, ease(10, dt)); o.root.rotation.y = o.yaw ?? e.yaw;
     o.body.scale.setScalar(1 + (o.pop / 0.16) * 0.14);
     const w = Math.sin(o.walk), k = o.swing > 0 ? Math.sin((1 - o.swing / 0.6) * Math.PI) : 0;
     if (o.k === 'z') {
@@ -381,29 +520,32 @@ export class View {
       o.vis = lerp(o.vis ?? 0, near, ease(5, dt));
       o.mat.opacity = 0.07 + o.vis * 0.86; o.eye.opacity = 0.35 + o.vis * 0.65;
     }
+    if (lie) { if (o.k === 'c') { o.body.rotation.z = lie * Math.PI; o.body.position.y = lie * 0.75; } else { o.body.rotation.x = lie * 1.5; o.body.position.y = lie * 0.2; o.body.rotation.z = 0; } o.lay = true; } else if (o.lay) { o.lay = false; if (o.k !== 'c') o.body.rotation.x = 0; else o.body.rotation.z = 0; if (o.k === 'z') o.body.position.y = 0; }
   }
   frame(f) {
     const { dt, time } = f, s = this.scene; if (!s) return;
     this.clock = time; const film = this.film; if (film) film.step(dt, f);
-    const dark = f.dark && !film ? 1 : 0;
+    const dark = f.dark && !film && !f.witch ? 1 : 0, witch = !film && f.witch;
     this.dim = lerp(this.dim ?? 0, dark, ease(dark ? 7 : 2, dt));
     const me = f.players[this.you], far = me.cls === 'archer' ? 0.72 : 1, eye = film ? film.focus : me; // eye: what the picture is about
-    this.gloom = lerp(this.gloom || 0, film ? film.gloom : 0, ease(6, dt)); this.bolt = Math.max(0, (this.bolt || 0) - dt * 3.2); const crack = this.bolt > 0 ? this.bolt * (0.55 + 0.45 * Math.sin(this.bolt * 34)) : 0, c0 = this.c0 || (this.c0 = new THREE.Color());
+    this.gloom = lerp(this.gloom || 0, film ? film.gloom : witch ? (witch.open ? 1 : 0.62) : 0, ease(witch ? 1.6 : 6, dt)); this.bolt = Math.max(0, (this.bolt || 0) - dt * 3.2); const crack = this.bolt > 0 ? this.bolt * (0.55 + 0.45 * Math.sin(this.bolt * 34)) : 0, c0 = this.c0 || (this.c0 = new THREE.Color());
     s.fog.density = lerp(FOG, 0.05, this.dim) * far; s.fog.color.setHex(NIGHT).lerp(c0.setHex(0x12061a), this.gloom).multiplyScalar(1 - this.dim * 0.88); // snow is bright: without lanterns it must go properly dark
     this.hemi.intensity = lerp(SKYLIGHT, 0.24, this.dim); this.moon.intensity = lerp(MOONLIGHT, 0.32, this.dim); s.environmentIntensity = lerp(1.6, 0.25, this.dim); this.dome.material.uniforms.uDim.value = this.dim; this.dome.material.uniforms.uEvil.value = this.gloom; this.dome.material.uniforms.uBolt.value = crack;
     this.hemi.color.setHex(0x8fa6d8).lerp(c0.setHex(0x8a4ac0), this.gloom); this.moon.color.setHex(0xb9ccff).lerp(c0.setHex(0xff6a7a), this.gloom); this.hemi.intensity = this.hemi.intensity * (1 - this.gloom * 0.35) + crack * 3.4; this.moon.intensity *= 1 - this.gloom * 0.45; X.tick(time); this.snow.material.uniforms.uDim.value = this.dim; this.snow.material.uniforms.uC.value.copy(this.cam.position); this.snow.material.uniforms.uH.value = this.r.domElement.height;
 
     if (!film) this.tend(f, dt); f.players.forEach((p, i) => this.drawHero(this.heroes[i], p, dt, time));
     this.heroes.forEach((h, i) => {
-      const gone = f.players[i].st === 'ghost' && me.st !== 'ghost' && f.phase === 'play' && !film; // the dead see each other
+      const gone = f.players[i].st === 'ghost' && me.st !== 'ghost' && (f.phase === 'play' || f.phase === 'hunt') && !film || (!film && (f.players[i].st === 'safe' || witch?.i === i)); // the dead see each other
       h.root.visible = !gone && !f.players[i].hidden;
       if (h.tag) h.tag.visible = !film &&  this.cam.position.distanceTo(h.root.position) < (this.dim > 0.5 ? 14 : 60);
     });
 
+    this.drawWitch(f, dt, time); this.drawStorm(f, dt, time);
+
     // Enemies
     const seen = new Set();
     for (const e of f.enemies) {
-      seen.add(e.id);
+      if (this.taken.has(e.id)) continue; seen.add(e.id); // taken: in the Brute's hands
       let o = this.enemies.get(e.id);
       if (!o) { o = M.enemy(e.k); s.add(o.root); this.enemies.set(e.id, o); }
       if (e.k === 's') {
@@ -413,7 +555,7 @@ export class View {
       this.poseEnemy(o, e, dt, time); o.root.visible = !film;
     }
     for (const id of [...this.enemies.keys()]) if (!seen.has(id)) this.drop(id);
-    this.dying = this.dying.filter((o) => { const p = o.root.position; R.poseKing(o, { x: p.x, z: p.z, y: this.floor(p.x, p.z), yaw: o.yaw }, dt, time); if (Math.random() < dt * 30) this.burst(p.x, this.floor(p.x, p.z) + Math.random() * 3.5, p.z, 0xbfe6ff, 5, 5, 0.26); if (o.do && o.do.t < 2.6) return true; s.remove(o.root); return false; });
+    this.dying = this.dying.filter((o) => { const p = o.root.position; R.poseKing(o, { x: p.x, z: p.z, y: this.floor(p.x, p.z), yaw: o.yaw }, dt, time); if (Math.random() < dt * 30) this.burst(p.x, this.floor(p.x, p.z) + Math.random() * 3.5, p.z, Math.random() < 0.5 ? 0x8a3cd6 : 0x4a5a3a, 5, 5, 0.26); if (o.do && o.do.t < 2.6) return true; s.remove(o.root); return false; });
 
     this.prints.visible = !film; this.shade.visible = !this.moon.castShadow;
     if (this.shade.visible) {
@@ -436,6 +578,11 @@ export class View {
       h.gem.rotation.y = time * (open ? 0.3 : 1 + v * 9); h.gem.position.y = open ? 1.35 : 2.1 + Math.sin(time * 2 + i) * 0.12 + v * 0.5;
       h.gem.material.color.setHex(open ? 0x3c4160 : 0xb46bff); h.gem.scale.setScalar(open ? 0.6 : 1 + v * 0.4);
     });
+    for (const [id, x, z] of f.traces || []) { // where dark magic was used: only the ground remembers
+      let o = this.traces.get(id); if (!o) { o = M.trace(this.circle); const t = this.tag('?', '#e2b8ff'); t.scale.set(4.2, 0.84, 1); t.position.y = 1.7; o.add(t); o.position.set(x, this.floor(x, z), z); s.add(o); this.traces.set(id, o); this.pillar(x, z, 1.4, 5, 0xa84dff, 0.9); }
+      o.children[0].rotation.y = time * 0.7; o.children.at(-1).position.y = 1.7 + Math.sin(time * 2.2) * 0.12; if (Math.random() < dt * 9) { const a = Math.random() * 6.3, d = Math.random() * 1.1; this.rise1(x + Math.cos(a) * d, o.position.y + 0.1, z + Math.sin(a) * d, Math.random() < 0.6 ? 0x7a1fd1 : 0xc77dff, 1.5); }
+    }
+    for (const [id, o] of this.traces) if (!(f.traces || []).some((t) => t[0] === id)) { this.burst(o.position.x, o.position.y + 0.5, o.position.z, 0xa84dff, 14, 4, 0.14); s.remove(o); this.traces.delete(id); }
     (f.crystals || []).forEach(([x, z, got], i) => {
       let o = this.crystals[i];
       if (!o) { o = this.crystals[i] = M.darkCrystal(); o.position.set(x, height(x, z), z); s.add(o); }
@@ -454,8 +601,9 @@ export class View {
     });
     P.sockets.forEach((r, i) => { r.visible = i < f.runes; r.rotation.y = time * 0.8; });
     const need = f.ready ? 1 : rep * 0.6;
+    if (witch?.shut > 0) this.evil = 1;
     P.mat.uniforms.t.value = time; P.mat.uniforms.power.value = lerp(P.mat.uniforms.power.value, need, ease(2, dt)); P.mat.uniforms.evil.value = this.evil;
-    this.gateGlow = 4 + rep * 14 + this.evil * 40;
+    this.gateGlow = (4 + rep * 14 + this.evil * 40) * (this.post ? (witch ? 0.35 : 0.7) : 1); // real glow is added later, so the lamp itself can be weaker
 
     // Shots, sparks and effects
     for (const [id, o] of this.shots) {
@@ -468,7 +616,8 @@ export class View {
       const b = this.bitList[i];
       if (!b) { if (i >= (this.bitN || 0)) break; m4.makeScale(0, 0, 0); this.bits.setMatrixAt(i, m4); continue; }
       b.vy -= (b.g ?? 16) * dt; b.x += b.vx * dt; b.y = Math.max(this.floor(b.x, b.z) + 0.05, b.y + b.vy * dt); b.z += b.vz * dt;
-      const z = b.size * 0.68 * Math.min(1, b.life * 3); m4.makeScale(z, z, z).setPosition(b.x, b.y, b.z);
+      const near = (b.x - this.cam.position.x) ** 2 + (b.y - this.cam.position.y) ** 2 + (b.z - this.cam.position.z) ** 2, z = b.size * 0.68 * Math.min(1, b.life * 3) * Math.min(1, near / 14); // none fly into the lens
+      m4.makeScale(z, z, z).setPosition(b.x, b.y, b.z);
       this.bits.setMatrixAt(i, m4); this.bits.setColorAt(i, c.set(b.color));
     }
     this.bitN = this.bitList.length; this.bits.instanceMatrix.needsUpdate = true; this.bits.instanceColor.needsUpdate = true;
@@ -484,11 +633,12 @@ export class View {
     this.halos.forEach((h, i) => { h.material.opacity = (0.5 + Math.sin(time * 7 + i * 3) * 0.05) * flick * Math.min(1, Math.max(0, (this.cam.position.distanceTo(h.position) - 3) / 3)); });
 
     // Camera behind the shoulder
-    const { yaw, pitch } = f.cam, dist = f.cam.dist, cp = Math.cos(pitch), fx = -Math.sin(yaw), fz = -Math.cos(yaw);
-    const px = me.x + fz * -0.6, pz = me.z + fx * 0.6, py = me.y + 2.0;
+    const { yaw, pitch } = f.cam, mine = witch?.i === this.you, dist = f.cam.dist + (mine ? 4.2 : 0), cp = Math.cos(pitch), fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+    const big = me.cls === 'brute' ? 1 : 0, side = mine ? 2.7 : 0.6 + big * 0.5, px = me.x + fz * -side, pz = me.z + fx * side, py = me.y + (mine ? 3.7 : 2.0 + big * 0.45); // room to see past those shoulders
     const x = px - fx * cp * dist, z = pz - fz * cp * dist;
     this.cam.position.set(x, Math.max(py + Math.sin(pitch) * dist, height(x, z) + 0.5), z);
     if (!film && f.shake > 0) this.cam.position.add(new THREE.Vector3((Math.random() - 0.5) * f.shake, (Math.random() - 0.5) * f.shake, 0));
+    const wide = (this.fov || 62) + (film ? 0 : witch ? 5 + (this.fear || 0) * 7 : 0); if (Math.abs(this.cam.fov - wide) > 0.05) { this.cam.fov = film ? this.cam.fov : lerp(this.cam.fov, wide, ease(3, dt)); this.cam.updateProjectionMatrix(); } // a wider view feels faster
     this.cam.lookAt(px + fx * 6, py - Math.sin(pitch) * 6, pz + fz * 6);
     if (film) film.camera(this.cam, f.shake);
     if (film) this.mine.position.set(eye.x + (this.cam.position.x - eye.x) * 0.3, eye.y + 2.6, eye.z + (this.cam.position.z - eye.z) * 0.3); else this.mine.position.set(me.x - fx, me.y + 2.8, me.z - fz);
@@ -501,7 +651,7 @@ export class View {
     this.sea.position.y = 0.2 + Math.sin(time * 0.6) * 0.08;
 
     this.pace(dt);
-    this.r.render(s, this.cam);
+    this.draw(s);
   }
   aimMoon(me) { // moves in whole shadow pixels, so shadow edges do not crawl as you walk
     const t = this.moon.target.position.set(me.x, me.y, me.z);
@@ -512,25 +662,26 @@ export class View {
     this.moon.position.copy(t).addScaledVector(X.MOON, 55);
   }
   sharpness(ratio) {
-    this.ratio = ratio; this.r.setPixelRatio(ratio); this.resize(); this.slow = 0;
-    this.moon.castShadow = !!this.q.shadow && ratio >= 1;
+    this.slow = 0; if (this.post) { this.post.sharp(ratio / this.maxSharp); this.ratio = ratio; } else { this.ratio = ratio; this.r.setPixelRatio(ratio); this.resize(); }
+    this.lazy = ratio < this.maxSharp; // shadows then move every second frame. Switching them off would rebuild every shader, a freeze of seconds
   }
   pace(dt) { // draw fewer pixels when the device cannot keep up
-    if (dt > 0.2) return;
-    this.avg = lerp(this.avg ?? 1 / 60, dt, 0.03);
-    this.slow = this.avg > 1 / 38 ? this.slow + dt : 0;
-    if (this.capped || this.slow < 2.5) return;
-    if (this.tried && this.avg > this.tried.avg * 0.93) { // fewer pixels did not help: put them back
-      this.capped = true; this.sharpness(this.tried.ratio);
+    if (dt > 0.2 || this.clock < (this.calm || 0)) return;
+    if (this.capped && this.clock > this.capped) this.capped = 0; // look again now and then
+    this.avg = lerp(this.avg ?? 1 / 60, Math.min(dt, (this.avg ?? 1 / 60) * 1.7), 0.04); // one hiccup is not a slow device
+    this.slow = this.avg > (this.post ? 1 / 50 : 1 / 38) ? this.slow + dt : 0;
+    if (this.capped || this.slow < (this.post ? 0.9 : 2.5)) return;
+    if (this.tried && this.avg > this.tried.avg * (this.post ? 0.985 : 0.93)) { // fewer pixels did not help: put them back
+      this.capped = this.clock + 25; this.sharpness(this.tried.ratio); this.tried = null;
       if (this.avg > 1 / 27) this.onSlow?.(); // battery savers hold a phone at 30, which is fine; slower than that starts lower next time
-    } else if (this.ratio > 0.7) { this.tried = { avg: this.avg, ratio: this.ratio }; this.sharpness(Math.max(0.7, this.ratio * 0.75)); }
-    else { this.capped = true; this.onSlow?.(); }
+    } else if (this.ratio > 0.62) { this.tried = { avg: this.avg, ratio: this.ratio }; this.sharpness(Math.max(0.62, this.ratio * (this.post ? 0.88 : 0.75))); }
+    else { this.capped = Infinity; if (this.avg > 1 / 36) this.onSlow?.(); }
   }
 
   // Every figure side by side: ?scene=figures. One hero moving, as a strip of frames: &who=knight&do=run
   // (run, walk, back, side, jump, fight-run, or any name in rig.js CLIPS or HOLD), &turn=1.6 to see it from the side.
   figures() {
-    const s = (this.scene = new THREE.Scene()), q = new URLSearchParams(location.search), act = q.get('do'), names = { b: 'The Frost King', w: 'The Witch', z: 'Zombie', c: 'Crawler', s: 'Shade' };
+    const s = (this.scene = new THREE.Scene()), q = new URLSearchParams(location.search), act = q.get('do'), names = { b: 'The Grave King', w: 'The Witch', z: 'Zombie', c: 'Crawler', s: 'Shade' };
     s.background = new THREE.Color(0x1b2130); this.surround(s); X.tick(0);
     s.add(new THREE.HemisphereLight(0xc4d0ff, 0x3a342e, 1.6));
     const l = new THREE.DirectionalLight(0xfff2e0, 3.2); l.position.set(-6, 9, 9); l.castShadow = true; l.shadow.mapSize.set(2048, 2048); Object.assign(l.shadow.camera, { left: -13, right: 13, top: 8, bottom: -6 }); l.shadow.normalBias = 0.03; s.add(l);
@@ -555,7 +706,7 @@ export class View {
       if (!act) { const t = this.tag(names[k] || HEROES[k].label, '#ffffff'); t.position.set(x, -0.3, big ? 2.6 : 1.6); t.scale.set(2.4, 0.48, 1); s.add(t); }
     }
     const tall = all.some((k) => k === 'b') ? 5.6 : 2.6; this.cam.fov = 38; this.cam.position.set(0, tall * 0.7, Math.max(tall * 2.2, (N * gap * 1.05) / this.cam.aspect / 0.68)); this.cam.updateProjectionMatrix(); this.cam.lookAt(0, tall * 0.42, 0);
-    this.r.render(s, this.cam);
+    this.draw(s);
   }
 }
 export { WALK_R };

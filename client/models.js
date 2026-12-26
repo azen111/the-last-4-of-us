@@ -87,7 +87,7 @@ const once = (k, f) => { if (!made.has(k)) made.set(k, f()); return made.get(k);
 
 // ---- People ---------------------------------------------------------------------------------------
 export const HIP = 1.06, NECK = 0.9, WAIST = 0.12, SHOULDER = 0.63; // the last three measured up from the hips
-export const HERO_COLOR = { wizard: '#a48bff', knight: '#62a8ff', warrior: '#ff7a5c', archer: '#5fe08f', healer: '#ffd97a', assassin: '#c9ced8' };
+export const HERO_COLOR = { wizard: '#a48bff', knight: '#62a8ff', warrior: '#ff7a5c', archer: '#5fe08f', healer: '#ffd97a', assassin: '#c9ced8', brute: '#c98d62' };
 const FLAT = [0, 0, Math.PI / 2]; // lays a capsule on its side
 const LOOK = {
   wizard: { skin: S(0xd9a47c, 0.55, 0, 0.2), top: S(0x3d2c94, 0.92, 0, 0.55), leg: S(0x221a4d, 0.95, 0, 0.5), boot: LEATHER, hair: S(0xd8d6da, 0.9, 0, 0.8), eye: 0x5a7fc0 },
@@ -96,6 +96,7 @@ const LOOK = {
   archer: { skin: S(0x7d4e34, 0.5, 0, 0.2), top: S(0x2c5a38, 0.92, 0, 0.6), leg: S(0x4a3c2a, 0.95, 0, 0.6), boot: LEATHER, hair: HAIR, eye: 0x6a4a28 },
   healer: { skin: S(0xc98f68, 0.5, 0, 0.2), top: S(0xcfc6b4, 0.93, 0, 0.55), leg: S(0x8f8674, 0.95, 0, 0.5), boot: S(0x7a5a3a, 0.7, 0, 0.6), hair: S(0x6b2f16, 0.85, 0, 0.8), eye: 0x4c8a5a },
   assassin: { skin: S(0xb98a6a, 0.55, 0, 0.2), top: S(0x24262e, 0.75, 0, 0.6), leg: S(0x1b1c22, 0.92, 0, 0.6), boot: S(0x17140f, 0.6, 0, 0.5), hair: HAIR, eye: 0x8fb4c8 },
+  brute: { skin: S(0xa67c5e, 0.6, 0, 0.35), top: S(0xa67c5e, 0.6, 0, 0.35), leg: S(0x3c2f26, 0.95, 0, 0.7), boot: S(0x2c221b, 0.85, 0, 0.8), hair: S(0x2a1f18, 0.95, 0, 0.9), eye: 0xd08a34 },
 };
 function person(L) {
   const { skin, top, leg, boot, hair, eye } = L, brow = S(new THREE.Color(hair.c).multiplyScalar(0.6).getHex(), 0.9, 0, 0.5);
@@ -179,23 +180,44 @@ function heroParts(cls) {
       b.upper.push(['ell', [0.125, 0.09, 0.125], [0, 0.03, 0], S(0x2f2a28, 0.6, 0, 0.6)]); b.fore.push(['cyl', [0.082, 0.067, 0.22], [0, -0.19, 0], LEATHER], ['ell', [0.054, 0.066, 0.064], [0, H, 0], cloak]);
       weapR.push(...dagger(1)); weapL.push(...dagger(1));
     }
+    if (cls === 'brute') { // no weapon: two fists wrapped in stone and chain
+      const fur = S(0x5c4a3d, 1, 0, 0.74), dark = S(0x3f322a, 1, 0, 0.76), stone = S(0x737a84, 0.85, 0, 0.8), slab = S(0x5a6068, 0.85, 0, 0.8), skin = L.skin, link = (p, r) => ['ring', [0.042, 0.014, 9], p, IRON, r];
+      b.hips.splice(0, 1, ['ell', [0.3, 0.21, 0.23], [0, 0.03, 0.01], L.leg]);
+      b.torso.splice(0, 4, ['cyl', [0.32, 0.27, 0.36, 18, 0.82], [0, 0.2, 0], skin], ['ell', [0.27, 0.2, 0.12], [0, 0.22, -0.14], skin], ['ell', [0.41, 0.33, 0.29], [0, 0.47, 0.03], skin], ['cap', [0.175, 0.58], [0, 0.6, 0.04], skin, FLAT], ...[-1, 1].map((s) => ['ell', [0.2, 0.14, 0.09], [s * 0.155, 0.52, -0.2], skin, [0, 0, s * 0.12]]), ['ell', [0.23, 0.17, 0.2], [0, 0.72, -0.04], skin], ['ell', [0.37, 0.3, 0.24], [0, 0.57, 0.18], dark], ['ell', [0.23, 0.26, 0.13], [0, 0.32, 0.2], dark]);
+      for (let i = 0; i < 13; i++) { const a = -1.95 + i * 0.325; b.torso.push(['ell', [0.15, 0.13, 0.13], [Math.sin(a) * 0.45, 0.71 + jit(i) * 0.05, Math.cos(a) * 0.2 + 0.07], i % 2 ? fur : dark, [0, a, 0.35]]); }
+      for (let i = 0; i < 12; i++) { const t = i / 11, x = -0.31 + t * 0.6, y = 0.68 - t * 0.56, z = -0.075 - 0.225 * Math.sqrt(Math.max(0, 1 - (x / 0.4) ** 2)); b.torso.push(link([x, y, z], [0, i % 2 ? 1.35 : x * 1.4, 0.75])); }
+      b.hips.push(['cyl', [0.315, 0.32, 0.1, 20, 0.82], [0, 0.1, 0], LEATHER], ['cyl', [0.1, 0.1, 0.035, 8], [0, 0.1, -0.265], IRON, [Math.PI / 2, 0, 0]], ['ell', [0.05, 0.05, 0.025], [0, 0.1, -0.29], GOLD]);
+      for (let i = 0; i < 5; i++) b.hips.push(link([0.2 - i * 0.004, 0.02 - i * 0.055, -0.235], [0, i % 2 ? 1.4 : 0, 0]));
+      b.skirt.push(['robe', [0.33, 0.52, 0.46, 9, 0.1], [0, -0.13, 0], fur]);
+      b.head.push(['ell', [0.145, 0.095, 0.13], [0, 0.015, -0.065], skin], ['round', [0.21, 0.042, 0.06, 0.018], [0, 0.222, -0.155], skin, [0.15, 0, 0]], ['ell', [0.142, 0.085, 0.1], [0, -0.025, -0.095], L.hair], ['cone', [0.075, 0.17, 9], [0, -0.13, -0.125], L.hair, [Math.PI - 0.1, 0, 0]], ['cyl', [0.03, 0.03, 0.04, 10], [0, -0.17, -0.12], GOLD], ['cap', [0.026, 0.09], [-0.055, 0.055, -0.182], L.hair, [0, 0, 1.0]], ['cap', [0.026, 0.09], [0.055, 0.055, -0.182], L.hair, [0, 0, -1.0]],
+        ['ell', [0.085, 0.05, 0.085], [0, 0.35, 0.05], L.hair], ['cyl', [0.036, 0.04, 0.05, 10], [0, 0.395, 0.07], GOLD, [0.5, 0, 0]], ['cone', [0.06, 0.28, 9], [0, 0.42, 0.2], L.hair, [2.0, 0, 0]], ['ring', [0.025, 0.007, 12], [0.175, 0.075, 0.01], GOLD, [0, 1.2, 0]], ['round', [0.016, 0.15, 0.012, 0.005], [-0.075, 0.18, -0.176], S(0xd7a48a, 0.5, 0, 0.1), [0, 0, 0.25]]);
+      b.upper.splice(0, 2, ['ell', [0.175, 0.165, 0.165], [0, -0.01, 0], skin], ['ell', [0.135, 0.2, 0.14], [0, -0.17, 0], skin], ['ell', [0.19, 0.11, 0.18], [0, 0.075, 0], fur], ['cyl', [0.152, 0.142, 0.05], [0, -0.17, 0], IRON]);
+      b.fore.splice(0, 4, ['ell', [0.112, 0.11, 0.112], [0, 0, 0], skin], ['cyl', [0.13, 0.1, 0.26], [0, -0.13, 0], skin], ['cyl', [0.128, 0.118, 0.13], [0, -0.2, 0], LEATHER], ['round', [0.27, 0.2, 0.26, 0.05], [0, H + 0.01, -0.01], stone, [0.06, 0.1, 0]], ['round', [0.21, 0.1, 0.29, 0.03], [0.01, H + 0.07, 0], slab, [0, -0.2, 0.07]], ...[-0.095, -0.032, 0.032, 0.095].map((x, i) => ['round', [0.06, 0.09, 0.085, 0.022], [x, H - 0.075 - (i % 3 ? 0.012 : 0), -0.085], slab, [0.3, 0, 0]]), ['round', [0.08, 0.13, 0.1, 0.03], [0, H, 0.12], slab, [0.2, 0, 0.1]]);
+      for (let i = 0; i < 9; i++) { const a = i * 0.698; b.fore.push(link([Math.sin(a) * 0.136, -0.225 + Math.sin(a * 2) * 0.02, Math.cos(a) * 0.136], [i % 2 ? 1.3 : 0, a, 0.2])); }
+      b.glow = [['round', [0.012, 0.11, 0.02, 0.004], [-0.03, H + 0.03, -0.142], 0xffa648, [0, 0, 0.35]], ['round', [0.012, 0.08, 0.02, 0.004], [0.045, H + 0.02, -0.142], 0xffa648, [0, 0, -0.5]], ...[-1, 1].map((s) => ['round', [0.02, 0.11, 0.012, 0.004], [s * 0.136, H + 0.02, 0.01], 0xffa648, [0.45, 0, 0]])];
+      b.thigh.splice(0, 1, ['cyl', [0.158, 0.128, 0.5], [0, -0.23, 0], L.leg]); b.shin.push(['ell', [0.128, 0.12, 0.125], [0, -0.01, -0.01], LEATHER], ['cyl', [0.13, 0.12, 0.3], [0, -0.32, 0], dark], ['ell', [0.15, 0.075, 0.15], [0, -0.18, 0], fur], ['cyl', [0.128, 0.126, 0.03], [0, -0.33, 0], LEATHER]);
+      b.foot.push(['ell', [0.112, 0.085, 0.19], [0, -0.02, -0.065], L.boot], ['round', [0.17, 0.05, 0.12, 0.02], [0, -0.03, -0.2], IRON]);
+    }
     const lift = (o, y) => { const g = new THREE.Group(); o.position.y = y; g.add(o); return g; }; // so that it turns around its joint
-    return { hips: part(b.hips), skirt: cloth(b.skirt, 'skirt'), torso: lift(part(b.torso), -WAIST), cape: lift(cloth(b.cape, 'cape'), -SHOULDER), head: part(b.head), upper: part(b.upper), fore: part(b.fore), foreL: part([...b.fore, ...left]), weapR: lift(part(weapR, shine), -H), weapL: lift(part(weapL), -H), thigh: part(b.thigh), shin: part(b.shin), foot: part(b.foot) };
+    return { hips: part(b.hips), skirt: cloth(b.skirt, 'skirt'), torso: lift(part(b.torso), -WAIST), cape: lift(cloth(b.cape, 'cape'), -SHOULDER), head: part(b.head), upper: part(b.upper), fore: part(b.fore, b.glow), foreL: part([...b.fore, ...left], b.glow), weapR: lift(part(weapR, shine), -H), weapL: lift(part(weapL), -H), thigh: part(b.thigh), shin: part(b.shin), foot: part(b.foot) };
   });
 }
 /** A hero as a real skeleton: hips carry the legs, the chest carries the head and arms, hands hold the
- *  weapons. rig.js moves it. */
+ *  weapons. rig.js moves it. BUILD changes the skeleton itself: overall size, arm length, and how far out
+ *  the shoulders, legs and head sit. */
+const BUILD = { brute: { size: 1.3, arm: 1.2, shoulder: 0.5, drop: 0.03, leg: 0.175, headY: -0.05, headZ: -0.15, head: 0.95 } }, USUAL = { size: 1, arm: 1, shoulder: 0.36, drop: 0, leg: 0.125, headY: 0, headZ: 0, head: 1 };
 export function hero(cls) {
-  const q = heroParts(cls), root = new THREE.Group(), body = new THREE.Group(), j = (x, y, z, ...kids) => { const g = new THREE.Group(); g.position.set(x, y, z); g.add(...kids); return g; };
-  const o = { root, body, cls };
+  const B = BUILD[cls] || USUAL, q = heroParts(cls), root = new THREE.Group(), body = new THREE.Group(), j = (x, y, z, ...kids) => { const g = new THREE.Group(); g.position.set(x, y, z); g.add(...kids); return g; };
+  const o = { root, body, cls, size: B.size };
   o.handL = j(0, HAND, 0, copy(q.weapL)); o.handR = j(0, HAND, 0, copy(q.weapR));
   o.elbowL = j(0, -0.36, 0, copy(q.foreL), o.handL); o.elbowR = j(0, -0.36, 0, copy(q.fore), o.handR);
-  o.armL = j(-0.36, SHOULDER - WAIST, 0, copy(q.upper), o.elbowL); o.armR = j(0.36, SHOULDER - WAIST, 0, copy(q.upper), o.elbowR);
-  o.head = j(0, NECK - WAIST, 0, copy(q.head)); o.cape = j(0, SHOULDER - WAIST, 0, copy(q.cape)); o.torso = copy(q.torso);
+  o.armL = j(-B.shoulder, SHOULDER - WAIST - B.drop, 0, copy(q.upper), o.elbowL); o.armR = j(B.shoulder, SHOULDER - WAIST - B.drop, 0, copy(q.upper), o.elbowR);
+  o.armL.scale.setScalar(B.arm); o.armR.scale.setScalar(B.arm); body.scale.setScalar(B.size);
+  o.head = j(0, NECK - WAIST + B.headY, B.headZ, copy(q.head)); o.head.scale.setScalar(B.head); o.cape = j(0, SHOULDER - WAIST, 0, copy(q.cape)); o.torso = copy(q.torso);
   o.chest = j(0, WAIST, 0, o.torso, o.head, o.cape, o.armL, o.armR);
   o.footL = j(0, -SHIN, 0, copy(q.foot)); o.footR = j(0, -SHIN, 0, copy(q.foot));
   o.kneeL = j(0, -THIGH, 0, copy(q.shin), o.footL); o.kneeR = j(0, -THIGH, 0, copy(q.shin), o.footR);
-  o.legL = j(-0.125, 0, 0, copy(q.thigh), o.kneeL); o.legR = j(0.125, 0, 0, copy(q.thigh), o.kneeR);
+  o.legL = j(-B.leg, 0, 0, copy(q.thigh), o.kneeL); o.legR = j(B.leg, 0, 0, copy(q.thigh), o.kneeR);
   o.skirt = copy(q.skirt); o.hips = j(0, HIP, 0, copy(q.hips), o.skirt, o.legL, o.legR, o.chest);
   o.skirtMorph = o.skirt.children[0]?.morphTargetInfluences; o.capeMorph = o.cape.children[0].children[0].children[0]?.morphTargetInfluences;
   body.rotation.order = 'YXZ'; o.legL.rotation.order = o.legR.rotation.order = 'ZYX'; o.hips.rotation.order = o.chest.rotation.order = o.head.rotation.order = 'YXZ';
@@ -238,7 +260,7 @@ function enemyParts(k) {
   });
 }
 export function enemy(k) {
-  if (k === 'b') return frostKing();
+  if (k === 'b') return graveKing();
   const q = enemyParts(k), root = new THREE.Group(), body = new THREE.Group(), o = { root, body, k };
   root.add(body);
   if (k === 'z') {
@@ -257,29 +279,38 @@ export function enemy(k) {
   return o;
 }
 
-// ---- The Frost King and the Witch --------------------------------------------------------------------------
+// ---- The Grave King and the Witch --------------------------------------------------------------------------
 export const BOSS = { hip: 2.05, thigh: 0.95, shin: 0.9, sole: 0.2, shoulder: 1.75 };
-export function frostKing() {
+/** The Grave King: a giant dead warlord, too heavy for his own legs. The right arm is a club of swollen flesh
+ *  and iron; the left is bare bone, and that is the one that does the magic. */
+export function graveKing() {
   const q = once('boss', () => {
-    const R = S(0x39424f, 0.85, 0, 1), I = S(0x8fb9d6, 0.18, 0.1, 0.6), D = S(0x5f8fb4, 0.22, 0.1, 0.6), F = S(0xaeb9c6, 1, 0, 0.94), spike = (x, y, z, l, r, rot) => ['gem', [r, l / r], [x, y, z], I, rot], glows = 0x9fe8ff;
-    const torso = [['boulder', [1.02, 2, 0.95], [0, 1.2, 0], R], ['boulder', [0.68, 5, 0.9], [0, 0.35, 0], R], ['ell', [0.5, 0.42, 0.42], [-0.45, 1.4, -0.55], R], ['ell', [0.5, 0.42, 0.42], [0.45, 1.4, -0.55], R]];
-    for (let i = 0; i < 13; i++) { const a = -1.9 + i * 0.32; torso.push(['ell', [0.4, 0.26, 0.34], [Math.sin(a) * 0.98, 1.95 + jit(i) * 0.12, Math.cos(a) * 0.62 + 0.05], F, [0, a, 0.35]]); }
-    for (let i = 0; i < 11; i++) torso.push(spike((jit(i) - 0.5) * 1.7, 1.5 + jit(i + 9) * 0.8, 0.55 + jit(i + 4) * 0.35, 0.55 + jit(i + 2) * 0.75, 0.13 + jit(i) * 0.07, [0.7 + jit(i + 5) * 0.5, 0, (0.5 - jit(i)) * 1.4]));
-    const crown = []; for (let i = 0; i < 9; i++) { const a = -2.3 + i * 0.575; crown.push(spike(Math.sin(a) * 0.37, 0.72 + (i % 2 ? 0 : 0.14), -Math.cos(a) * 0.37 + 0.02, i === 4 ? 0.62 : 0.34 + (i % 2 ? 0 : 0.14), 0.085, [-Math.cos(a) * 0.22, 0, -Math.sin(a) * 0.22])); }
+    const F = S(0x515d47, 0.6, 0, 0.86), F2 = S(0x39423a, 0.62, 0, 0.9), W = S(0x5c1f1e, 0.35, 0, 0.8), C = S(0x1c1822, 0.95, 0, 0.8), P = S(0x2e1838, 0.92, 0, 0.65), RUST = S(0x5b3b28, 0.72, 0.55, 0.85), B = BONE, Mg = 0xb04cff, Mb = 0xe0b0ff, link = (p, r, k = 1) => ['ring', [0.13 * k, 0.04 * k, 10], p, IRON, r];
+    const torso = [['ell', [1.08, 0.78, 0.9], [0, 0.34, -0.16], F], ['ell', [0.86, 0.5, 0.6], [0.06, 0.12, -0.42], F2], ['ell', [0.3, 0.2, 0.1], [0.42, 0.42, -0.86], W, [0.1, -0.4, 0.3]], ['ell', [1.05, 0.82, 0.72], [0, 1.2, 0.05], F], ['cap', [0.46, 1.35], [0, 1.68, 0.1], F, FLAT], ['ell', [0.72, 0.52, 0.5], [0, 1.72, 0.42], F2], ['ell', [0.5, 0.36, 0.3], [0.5, 1.36, -0.5], F], ['ell', [0.42, 0.52, 0.2], [-0.4, 1.16, -0.55], W], ['ell', [0.3, 0.4, 0.14], [-0.4, 1.16, -0.68], S(0x120610, 0.9, 0, 0)]];
+    for (let i = 0; i < 5; i++) torso.push(['tube', [[[-0.02, 0.76 + i * 0.2, -0.72 - (i === 2 ? 0.06 : 0)], [-0.36, 0.8 + i * 0.2, -0.86], [-0.74, 0.88 + i * 0.2, -0.56], [-0.92, 0.95 + i * 0.2, -0.1]], 0.05], [0, 0, 0], B]); // the ribs stand open over what burns inside
+    for (let i = 0; i < 8; i++) torso.push(['cone', [0.11, 0.62 - Math.abs(i - 5) * 0.06, 7], [jit(i) * 0.1 - 0.05, 0.35 + i * 0.23, 0.72 + Math.sin(i * 0.45) * 0.2], B, [1.0 - i * 0.1, 0, (jit(i + 3) - 0.5) * 0.5]]);
+    for (let i = 0; i < 10; i++) torso.push(link([0.72 - i * 0.15, 1.75 - i * 0.145, -0.42 - Math.sin(i * 0.33) * 0.36], [0, i % 2 ? 1.4 : 0.2, 0.75]));
+    torso.push(['drape', [1.0, 1.4, 1.75, -1.45, 2.9], [0, 0.98, 0.12], C], ['drape', [1.04, 1.3, 1.2, -1.2, 2.4], [0, 1.2, 0.14], P], ['shell', [0.98, 0.34, 0.8, 1.0, 1.6], [0, 1.78, 0.2], P], ['ell', [0.56, 0.36, 0.52], [1.08, 1.84, 0.05], RUST], ['cyl', [0.54, 0.6, 0.12, 14], [1.1, 1.72, 0.05], IRON, [0, 0, -0.25]], ...[0, 1, 2, 3].map((i) => ['cone', [0.09, 0.5, 7], [0.85 + i * 0.19, 2.18 - i * 0.1, 0.05 + (i % 2) * 0.16], IRON, [0, 0, -0.2 - i * 0.28]]));
+    const crown = []; for (let i = 0; i < 9; i++) { const a = -2.5 + i * 0.625, k = i % 2; crown.push(['cone', [0.065, (k ? 0.34 : 0.56) + jit(i) * 0.12, 5], [Math.sin(a) * 0.4, 0.86 + (k ? 0 : 0.1), -Math.cos(a) * 0.42 + 0.03], i === 6 ? B : RUST, [-Math.cos(a) * 0.2, 0, -Math.sin(a) * 0.2]]); }
+    const claw = (x, y, l, z = -0.06) => [['cap', [0.05, l * 0.45], [x, y - l * 0.3, z], B, [0.2, 0, x * 0.8]], ['cone', [0.05, l * 0.6, 6], [x * 1.35, y - l * 0.95, z - 0.1], B, [Math.PI + 0.4, 0, x * 0.7]]];
     return {
-      torso: part(torso, [['gem', [0.17, 1.6], [0, 1.28, -0.98], glows], ['box', [0.04, 0.6, 0.05], [0.26, 1.05, -0.93], glows, [0.1, 0, 0.5]], ['box', [0.04, 0.5, 0.05], [-0.26, 1.02, -0.93], glows, [0.1, 0, -0.6]], ['box', [0.035, 0.4, 0.05], [0.12, 0.7, -0.76], glows, [0.3, 0, -0.4]]]),
-      head: part([['boulder', [0.42, 8, 1.05], [0, 0.3, 0], R], ['round', [0.62, 0.15, 0.3, 0.05], [0, 0.43, -0.27], R, [0.15, 0, 0]], ['boulder', [0.3, 4, 0.7], [0, 0.02, -0.16], R], ...crown, ...[0, 1, 2, 3, 4, 5, 6].map((i) => ['cone', [0.055, 0.42 + jit(i) * 0.3, 7], [(i - 3) * 0.095, -0.24 - jit(i) * 0.1, -0.3 + Math.abs(i - 3) * 0.045], I, [Math.PI + 0.12, 0, 0]])], [['ell', [0.075, 0.04, 0.03], [-0.16, 0.31, -0.405], 0xd8f8ff, [0, 0, -0.3]], ['ell', [0.075, 0.04, 0.03], [0.16, 0.31, -0.405], 0xd8f8ff, [0, 0, 0.3]]]),
-      upper: part([['boulder', [0.5, 6, 0.85], [0, 0, 0], R], ['cyl', [0.27, 0.23, 0.95, 10], [0, -0.5, 0], R], spike(0.18, 0.42, 0.05, 0.6, 0.15, [0.2, 0, -0.5]), spike(-0.14, 0.4, 0.1, 0.45, 0.12, [0.3, 0, 0.4])]),
-      fore: part([['boulder', [0.33, 9, 1], [0, 0, 0], R], ['cyl', [0.26, 0.36, 0.95, 10], [0, -0.5, 0], R], ['boulder', [0.52, 3, 0.95], [0, -1.15, 0], D], ...[0, 1, 2, 3].map((i) => spike(-0.27 + i * 0.18, -1.3, -0.36, 0.3, 0.1, [1.2, 0, 0]))]),
-      thigh: part([['cyl', [0.42, 0.33, 0.95, 10], [0, -0.45, 0], R], ['ell', [0.46, 0.34, 0.4], [0, -0.05, 0], F]]), shin: part([['boulder', [0.36, 7, 1], [0, 0, 0], R], ['cyl', [0.32, 0.4, 0.85, 10], [0, -0.45, 0], R], ['ell', [0.45, 0.2, 0.44], [0, -0.5, 0], F]]), foot: part([['boulder', [0.48, 5, 0.6], [0, 0.02, -0.14], D]]),
+      torso: part(torso, [['ell', [0.24, 0.32, 0.12], [-0.42, 1.18, -0.7], Mg], ['ell', [0.13, 0.19, 0.08], [-0.42, 1.2, -0.79], Mb], ...[0, 1, 2, 3].map((i) => ['box', [0.03, 0.34 - i * 0.04, 0.04], [0.16 + i * 0.13, 0.95 - i * 0.2, -0.79 + i * 0.035], Mg, [0, 0, 0.5 - i * 0.35]])]),
+      waist: part([['robe', [0.92, 1.12, 1.0, 10, 0.5], [0, -0.42, 0], C], ['robe', [0.94, 1.0, 0.65, 7, 0.4], [0, -0.3, 0], P], ['cyl', [0.95, 0.97, 0.2, 22, 0.98], [0, -0.06, 0], RUST], ['ell', [0.2, 0.24, 0.12], [0, -0.08, -0.98], B], ['ell', [0.055, 0.06, 0.03], [-0.07, -0.05, -1.09], C], ['ell', [0.055, 0.06, 0.03], [0.07, -0.05, -1.09], C], ...[0, 1, 2, 3].map((i) => link([0.6, -0.2 - i * 0.18, -0.84], [0, i % 2 ? 1.4 : 0.3, 0], 0.9))]),
+      head: part([['ell', [0.4, 0.47, 0.44], [0, 0.42, 0], F], ['ell', [0.34, 0.3, 0.3], [-0.08, 0.52, -0.14], B], ['round', [0.6, 0.12, 0.2, 0.05], [0, 0.58, -0.34], F2, [0.2, 0, -0.06]], ['ell', [0.13, 0.1, 0.08], [-0.17, 0.44, -0.37], C], ['ell', [0.13, 0.1, 0.08], [0.17, 0.44, -0.37], C], ['cone', [0.07, 0.15, 5], [0, 0.3, -0.42], C], ['ell', [0.27, 0.2, 0.2], [0, 0.14, -0.28], S(0x14060c, 0.8, 0, 0)], ['ell', [0.29, 0.13, 0.29], [0.03, -0.1, -0.2], F2, [0.3, 0, 0.08]], ...[-0.18, -0.09, 0, 0.09, 0.18].flatMap((x, i) => [['cone', [0.035, 0.16 + (i % 2) * 0.06, 6], [x, 0.17, -0.45 + Math.abs(x) * 0.5], B, [Math.PI, 0, 0]], ['cone', [0.035, 0.18 - (i % 2) * 0.05, 6], [x, 0.02, -0.45 + Math.abs(x) * 0.5], B]]), ['cyl', [0.43, 0.42, 0.14, 18, 1.06], [0, 0.72, 0.02], RUST], ...crown, ['cyl', [0.28, 0.4, 0.5], [0, -0.08, 0.2], F, [-0.5, 0, 0]]],
+        [['ell', [0.075, 0.05, 0.03], [-0.17, 0.44, -0.44], 0xc05cff, [0, 0, -0.35]], ['ell', [0.075, 0.05, 0.03], [0.17, 0.44, -0.44], 0xc05cff, [0, 0, 0.35]], ['ell', [0.15, 0.07, 0.05], [0, 0.11, -0.4], 0x7a1fd1], ['gem', [0.07, 1.5], [0, 0.8, -0.44], Mb]]),
+      upperR: part([['ell', [0.5, 0.48, 0.48], [0, -0.02, 0], F], ['ell', [0.4, 0.66, 0.4], [0, -0.48, 0], F], ['ell', [0.2, 0.26, 0.16], [0.24, -0.5, -0.2], W], ['cyl', [0.41, 0.4, 0.14, 14], [0, -0.78, 0], IRON]]),
+      foreR: part([['ell', [0.38, 0.36, 0.38], [0, 0, 0], F2], ['cyl', [0.36, 0.46, 0.85, 14], [0, -0.42, 0], F], ['cyl', [0.47, 0.52, 0.42, 12], [0, -0.62, 0], RUST], ['boulder', [0.6, 4, 0.92], [0, -1.18, 0], F2], ...[0, 1, 2, 3].map((i) => ['ell', [0.15, 0.2, 0.2], [-0.33 + i * 0.22, -1.44, -0.3], F]), ...[0, 1, 2, 3, 4, 5].map((i) => { const a = i * 1.05; return ['cone', [0.09, 0.42, 6], [Math.sin(a) * 0.54, -0.62, Math.cos(a) * 0.54], IRON, [Math.cos(a) * 1.5, 0, -Math.sin(a) * 1.5]]; }), ...[0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => link([Math.sin(i * 0.7) * 0.56, -1.05 + Math.sin(i * 1.4) * 0.05, Math.cos(i * 0.7) * 0.56], [i % 2 ? 1.3 : 0, i * 0.7, 0.3]))]),
+      upperL: part([['ell', [0.4, 0.36, 0.38], [0, 0, 0], F2], ['robe', [0.34, 0.5, 0.7, 8, 0.4], [0, -0.26, 0], C], ['cyl', [0.13, 0.11, 0.9], [0, -0.52, 0], B], ['ell', [0.17, 0.16, 0.16], [0, -0.98, 0], B]]),
+      foreL: part([['ell', [0.16, 0.16, 0.16], [0, 0, 0], B], ['cyl', [0.085, 0.07, 0.95], [-0.07, -0.5, 0], B, [0, 0, 0.05]], ['cyl', [0.065, 0.06, 0.92], [0.08, -0.5, 0.03], B, [0, 0, -0.06]], ['cyl', [0.19, 0.17, 0.22, 12], [0, -0.78, 0], RUST], ['ell', [0.17, 0.17, 0.1], [0, -1.05, 0], B], ...claw(-0.15, -1.12, 0.42), ...claw(-0.05, -1.16, 0.5), ...claw(0.06, -1.16, 0.48), ...claw(0.16, -1.1, 0.4), ['cone', [0.05, 0.34, 6], [0.22, -1.08, -0.14], B, [Math.PI + 1.0, 0, 0.9]]], [['gem', [0.12, 1.5], [0, -1.3, -0.3], Mb], ['gem', [0.07, 2.2], [0.11, -1.12, -0.34], Mg, [0, 0, 0.3]], ['gem', [0.07, 2.2], [-0.12, -1.14, -0.3], Mg, [0, 0, -0.4]], ['box', [0.03, 0.5, 0.03], [0, -0.45, -0.1], Mg]]),
+      thigh: part([['cyl', [0.44, 0.34, 0.98, 14], [0, -0.45, 0], F2], ['ell', [0.46, 0.36, 0.44], [0, -0.04, 0], C]]), shin: part([['ell', [0.36, 0.34, 0.36], [0, 0, 0], F], ['ell', [0.24, 0.24, 0.14], [0, 0.02, -0.28], RUST], ['cyl', [0.33, 0.36, 0.85, 14], [0, -0.45, 0], F], ['robe', [0.36, 0.44, 0.5, 6, 0.3], [0, -0.62, 0], C]]), foot: part([['ell', [0.4, 0.24, 0.52], [0, 0, -0.14], F2], ...[-0.22, -0.07, 0.08, 0.22].map((x) => ['cone', [0.07, 0.26, 6], [x, -0.08, -0.64], B, [-Math.PI / 2, 0, 0]])]),
     };
   });
   const j = (x, y, z, ...kids) => { const g = new THREE.Group(); g.position.set(x, y, z); g.add(...kids); return g; }, B = BOSS, o = { k: 'b', root: new THREE.Group(), body: new THREE.Group() };
-  o.elbowL = j(0, -1, 0, copy(q.fore)); o.elbowR = j(0, -1, 0, copy(q.fore)); o.armL = j(-1.22, B.shoulder, 0, copy(q.upper), o.elbowL); o.armR = j(1.22, B.shoulder, 0, copy(q.upper), o.elbowR);
+  o.elbowL = j(0, -1, 0, copy(q.foreL)); o.elbowR = j(0, -1, 0, copy(q.foreR)); o.armL = j(-1.16, B.shoulder - 0.05, 0, copy(q.upperL), o.elbowL); o.armR = j(1.24, B.shoulder - 0.1, 0, copy(q.upperR), o.elbowR);
   o.head = j(0, 2.1, -0.32, copy(q.head)); o.chest = j(0, 0, 0, copy(q.torso), o.head, o.armL, o.armR);
   o.footL = j(0, -B.shin, 0, copy(q.foot)); o.footR = j(0, -B.shin, 0, copy(q.foot)); o.kneeL = j(0, -B.thigh, 0, copy(q.shin), o.footL); o.kneeR = j(0, -B.thigh, 0, copy(q.shin), o.footR);
   o.legL = j(-0.5, 0, 0, copy(q.thigh), o.kneeL); o.legR = j(0.5, 0, 0, copy(q.thigh), o.kneeR); o.legL.rotation.order = o.legR.rotation.order = 'ZYX'; o.chest.rotation.order = 'YXZ';
-  o.hips = j(0, B.hip, 0, o.legL, o.legR, o.chest); o.body.add(o.hips); o.root.add(o.body);
+  o.hips = j(0, B.hip, 0, copy(q.waist), o.legL, o.legR, o.chest); o.body.add(o.hips); o.root.add(o.body);
   return o;
 }
 /** What the traitor becomes when the darkness wins. */
@@ -346,6 +377,11 @@ export function shrine() {
   return o;
 }
 export const runeStone = () => part([['boulder', [0.36, 2, 1.15], [0, 0, 0], S(0x7a6a48, 0.8, 0, 0.94)]].map((s) => { const g = shape(s); g.scale(1, 1, 0.42); g.computeVertexNormals(); return g; }), [['box', [0.045, 0.42, 0.36], [0, 0, 0], 0xffd98a], ['box', [0.2, 0.04, 0.36], [0.06, 0.1, 0], 0xffd98a, [0, 0, 0.6]], ['box', [0.18, 0.04, 0.36], [-0.05, -0.08, 0], 0xffd98a, [0, 0, -0.6]]]);
+export function trace(circle) { // what dark magic leaves on the ground
+  const o = new THREE.Group(), g = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 3.4).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: circle, color: 0x9a35ff, transparent: true, depthWrite: false, side: THREE.DoubleSide })); g.position.y = 0.16; g.renderOrder = 1;
+  const s = new THREE.Group(); s.add(g); o.add(s, part([], [0, 1, 2, 3, 4].map((i) => ['gem', [0.07, 2.4], [Math.cos(i * 1.257) * 0.75, 0.22 + (i % 2) * 0.14, Math.sin(i * 1.257) * 0.75], 0xb45cff, [Math.sin(i * 1.257) * 0.5, 0, -Math.cos(i * 1.257) * 0.5]])));
+  return o;
+}
 export function darkCrystal() {
   const o = part([['boulder', [0.5, 3, 0.5], [0, 0.1, 0], S(0x1a1420, 0.7, 0, 0.94)]], [['gem', [0.22, 3.4], [0, 0.95, 0], 0x7a1fd1], ['gem', [0.13, 3], [0.32, 0.55, 0.1], 0xa84dff, [0, 0, -0.4]], ['gem', [0.12, 3], [-0.3, 0.5, -0.1], 0xa84dff, [0, 0, 0.5]]]);
   const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.5, 26, 12, 1, true), new THREE.MeshBasicMaterial({ color: 0xa84dff, transparent: true, opacity: 0.22, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false }));
@@ -375,7 +411,10 @@ export function portal() {
         float s = 0.5 + 0.5 * sin(a * 3.0 + r * 9.0 - t * 2.4) * sin(a * 5.0 - r * 6.0 + t * 1.7); s = mix(s, 0.5 + 0.5 * sin(a * 9.0 + r * 17.0 - t * 3.1), 0.3);
         vec3 good = mix(vec3(0.02, 0.2, 0.55), vec3(0.6, 0.95, 1.0), s * s), bad = mix(vec3(0.1, 0.0, 0.2), vec3(0.85, 0.2, 1.0), s * s);
         float edge = smoothstep(1.0, 0.86, r) * (0.55 + 0.45 * smoothstep(1.0 - power, 1.15 - power, 1.0 - r + 0.12));
-        gl_FragColor = vec4(mix(good, bad, evil) * (0.7 + r * 0.7), edge * max(power, evil) * 0.92); }`,
+        vec3 c = mix(good, bad, evil) * (0.7 + r * 0.7); gl_FragColor = vec4(c * c * 2.3 + c * 0.12, edge * max(power, evil) * 0.94);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
   });
   const disc = new THREE.Mesh(new THREE.CircleGeometry(3.7, 48), mat);
   disc.position.y = 4.4;
