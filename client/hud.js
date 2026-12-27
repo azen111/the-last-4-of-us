@@ -37,11 +37,7 @@ const P = {
   curse: '<path d="M5 2h14l2 5v15H3V7z"/><path d="M8 7l8 9.500M16 7l-8 9.500" stroke="#fff" stroke-width="2.600" stroke-linecap="round"/>',
   fake: '<circle cx="4.500" cy="15" r="3.500"/><path d="M9 12.500h9c3 0 5 2 5 5v1.500H9z"/><path d="M12 3h6v1.800l-3.500 3.400H18V10h-6.300V8.200L15.200 4.800H12zM19 1h4v1.300l-2.200 2.200H23V6h-4.200V4.700L21 2.500h-2z"/>',
   ritual: '<path fill-rule="evenodd" d="M12 1.500c5 0 8.500 4.500 8.500 10.500S17 22.500 12 22.500 3.500 18 3.500 12 7 1.500 12 1.500zm0 3.500c-3 0-5 3-5 7s2 7 5 7 5-3 5-7-2-7-5-7z"/><path d="M14 0l-4.500 8 3.500 1.500L9 16l1.800 1.200L9 24l7-9-3-2 3.500-5L13 6l3-6z" fill="#fff"/>',
-  snare: '<path d="M12 22c-1-5-6-4-7-9-.6-3 2-5 2-8 2 2 1 5 1.500 7 .8 2.500 2.500 2 2.500-1S9.500 6 12 1.500C14.500 6 13 8 13 11s1.700 3.500 2.500 1c.5-2-.5-5 1.500-7 0 3 2.600 5 2 8-1 5-6 4-7 9z"/>',
-  shades: '<path fill-rule="evenodd" d="M12 1.500c4.700 0 7.500 3.500 7.500 8V22l-2.500-2-2.500 2-2.500-2-2.500 2L7 20l-2.500 2V9.500c0-4.500 2.800-8 7.500-8zM9 8a1.800 2.200 0 100 4.400A1.800 2.200 0 009 8zm6 0a1.800 2.200 0 100 4.400A1.800 2.200 0 0015 8z"/>',
-  blink: '<path d="M10 3l12 9-12 9v-5.500H7v-7h3z"/><path d="M1 8.500h4V10H1zM0 11.300h5v1.500H0zM1 14h4v1.500H1z"/>',
-  nova: '<path d="M12 0l2.300 6.500L20 3l-2.500 6 6.500 3-6.500 3L20 21l-5.700-3.500L12 24l-2.300-6.500L4 21l2.500-6L0 12l6.500-3L4 3l5.700 3.500z"/><circle cx="12" cy="12" r="3" fill="#fff"/>',
-  reap: '<path d="M8 22.500L17 5l2 1-9 17.500z"/><path d="M19.500 6.500C14 1 6 1.500 1.500 9 7 5.500 13 6 18 9.500z"/>',
+  scythe: '<path d="M8 22.500L17 5l2 1-9 17.500z"/><path d="M19.500 6.500C14 1 6 1.500 1.500 9 7 5.500 13 6 18 9.500z"/>',
   chat: '<path d="M3 4h18v12H11l-5 5v-5H3z"/>', sound: '<path d="M3 9h4l6-5v16l-6-5H3z"/><path d="M16 8c2 2 2 6 0 8M18.500 5.500c4 4 4 9 0 13" fill="none" stroke="currentColor" stroke-width="2"/>', mute: '<path d="M3 9h4l6-5v16l-6-5H3z"/><path d="M16 9l6 6M22 9l-6 6" stroke="currentColor" stroke-width="2"/>', full: '<path d="M3 3h7v3H6v4H3zM14 3h7v7h-3V6h-4zM3 14h3v4h4v3H3zM18 14h3v7h-7v-3h4z"/>', menu: '<path d="M3 5h18v3H3zM3 10.500h18v3H3zM3 16h18v3H3z"/>',
 };
 const ATTACK = { wizard: 'staff', knight: 'sword', warrior: 'warrior', archer: 'bow', healer: 'sun', assassin: 'assassin', brute: 'brute' }, SPECIAL = { wizard: 'flame', knight: 'knight', warrior: 'spin', archer: 'pierce', healer: 'heart', assassin: 'dash', brute: 'hurl' };
@@ -164,7 +160,7 @@ export function setup(players, you) {
   $('evil').hidden = $('offer').hidden = true; $('evil').replaceChildren(); $('evil').dataset.mode = ''; $('task').textContent = ''; $('hud').classList.remove('hunt', 'witch', 'rage', 'duel'); $('boss').classList.remove('open'); $('boss').querySelector('span').textContent = 'The Grave King'; $('vig').style.opacity = 0; $('map').classList.remove('large');
 }
 const mmss = (s) => { s = Math.ceil(s); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
-const VERB = { finish: 'finish her', devour: 'devour their soul', revive: 'revive', drink: 'drink and heal', crystal: 'take the dark crystal', place: 'set the rune stone', mend: 'mend the portal', rune: 'pick up the rune stone', search: 'cleanse the shrine', trace: 'read the dark trace', leave: 'leave the rune here (secret)', kneel: 'kneel at the shrine (secret)', scratch: 'scratch a false trace (secret)' };
+const VERB = { finish: 'finish her', revive: 'revive', drink: 'drink and heal', crystal: 'take the dark crystal', place: 'set the rune stone', mend: 'mend the portal', rune: 'pick up the rune stone', search: 'cleanse the shrine', trace: 'read the dark trace', leave: 'leave the rune here (secret)', kneel: 'kneel at the shrine (secret)', scratch: 'scratch a false trace (secret)' };
 export const errand = (k, o, players) => SECRETS[k].text.replace('{n}', o >= 0 ? players[o].name : '');
 const text = (e, s) => { if (e.textContent !== s) e.textContent = s; };
 
@@ -178,7 +174,7 @@ export function update(s, you, mobile, map) {
   if (W) {
     $('boss').hidden = false; $('boss').classList.toggle('open', !!W.crit || !!W.knees);
     text($('boss').querySelector('span'), W.knees ? (hag ? 'Press attack to get up!' : 'She is on her knees! Finish her') : W.crit ? (hag ? 'Staggered! You cannot move' : 'STAGGERED! Hit her now!') : W.stun && !W.rage ? (hag ? 'You are waking up' : 'The Witch is waking up') : hag ? 'You are the witch. Kills: ' + (P0[13] || 0) : (W.rage ? 'The Witch Unbound: ' : 'The Witch: ') + rows[W.i].name.replace(' (bot)', ''));
-    const full = (W.knees ? W.knees / WITCH.knees.time : W.hp) * 100 + '%'; $('boss').querySelector('b').style.width = full; $('boss').querySelector('s').style.width = full; $('poise').firstChild.style.width = (W.crit || W.knees ? 0 : W.poise * 100) + '%'; text($('spname'), keyName('special') + '  ' + (hag ? 'Dark Hex' : HEROES[map.cls].special.name));
+    const full = (W.knees ? W.knees / WITCH.knees.time : W.hp) * 100 + '%'; $('boss').querySelector('b').style.width = full; $('boss').querySelector('s').style.width = full; $('poise').firstChild.style.width = (W.crit || W.knees ? 0 : W.poise * 100) + '%'; text($('spname'), keyName('special') + '  ' + (hag ? 'Scythe' : HEROES[map.cls].special.name));
   }
   if (duel) { [...$('duel').querySelectorAll('u')].forEach((e, i) => e.style.setProperty('--f', Math.max(0, Math.min(1, me.roll.puff - i)) * 100 + '%')); text($('duel').lastChild, String(me.flask)); $('duel').classList.toggle('dry', !me.flask); }
   const T = me.task; text($('task'), T && !T.done && s.ph === 'play' ? 'Secret: ' + errand(T.k, T.o, rows) + (T.need > 1 ? '  ' + T.v + ' / ' + T.need + ' s' : '') : '');
@@ -211,7 +207,6 @@ export function offerTick(s) {
 }
 export function chosen(forced) { $('revwhy').textContent = forced ? 'Nobody said yes, so the darkness took you' : 'You said yes, and the darkness chose you'; }
 // Dark powers: small round buttons with their key, what they do in a word, and the seconds until they are back
-const HUNTS = [['snare', 'Root', 'Roots every hero close to you'], ['shades', 'Shades', 'Calls two shades'], ['blink', 'Rush', 'Rushes at the hero you face'], ['nova', 'Burst', 'A burst all around you'], ['reap', 'Scythe', 'Raise it, then press again to strike']];
 const POWERS = [['summon', 'Zombies', 'Raises zombies around you'], ['dark', 'Dark', 'Lights out: they lose the map'], ['curse', 'Curse', 'Sends a rune stone back to a shrine'], ['fake', 'Play dead', 'Lie down as if you had fallen'], ['ritual', 'Break', 'Breaks the portal']];
 function dial(box, mode, list, use, head) {
   if (box.dataset.mode === mode && !box.hidden && box.children.length) return; box.dataset.mode = mode; box.hidden = false;
@@ -225,10 +220,7 @@ function dialled(b, { cd = 0, off = false, hot = false, note = '', why = '' }) {
   const k = b.dataset.k; most[k] = cd ? Math.max(most[k] || 0, cd) : 0; b.className = (hot ? 'hot ' : '') + (off || cd ? 'off' : ''); b.dataset.why = cd ? 'Back in ' + cd + (cd === 1 ? ' second.' : ' seconds.') : why;
   b.firstChild.style.setProperty('--p', cd ? (cd / most[k]) * 100 : 0); if (cd) b.firstChild.dataset.cd = cd; else delete b.firstChild.dataset.cd; text(b.lastChild, note);
 }
-export function powers(e, use) {
-  const box = $('evil'); if (box.dataset.mode !== 'hunt') arm('claw', 'eye', '#c77dff'); dial(box, 'hunt', HUNTS, use, []);
-  for (const b of box.querySelectorAll('button')) { const up = b.dataset.k === 'reap' && !!e.reap; dialled(b, { cd: up ? 0 : e.cd[b.dataset.k] || 0, off: !up && (!!e.stun || !!e.busy), hot: up, note: up ? '!' : '' }); }
-}
+export function claws() { const b = $('evil'); if (b.dataset.mode === 'hunt') return; b.dataset.mode = 'hunt'; b.hidden = true; b.replaceChildren(); arm('claw', 'scythe', '#c77dff'); } // the witch has her attack and her special, like everyone else
 export function evil(e, use) {
   const box = $('evil'); if (box.dataset.mode !== 'evil') $('vig').style.setProperty('--v', 'rgba(140,50,220,.5)');
   const c = el('div', 'gems'), r = el('span'); r.append(icon('gem', '#2a0d4a')); c.append(r, el('em', '', 'Crystals')); dial(box, 'evil', POWERS, use, [c]);

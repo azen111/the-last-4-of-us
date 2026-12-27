@@ -122,7 +122,7 @@ export function knit(root, name, size = 2.4, up = 1) {
 }
 
 // ---- People ---------------------------------------------------------------------------------------
-export const HIP = 1.06, NECK = 0.9, WAIST = 0.12, SHOULDER = 0.63; // the last three measured up from the hips
+export const HIP = 1.13, NECK = 0.9, WAIST = 0.12, SHOULDER = 0.63; // the last three measured up from the hips
 export const HERO_COLOR = { wizard: '#a48bff', knight: '#62a8ff', warrior: '#ff7a5c', archer: '#5fe08f', healer: '#ffd97a', assassin: '#c9ced8', brute: '#c98d62' };
 const FLAT = [0, 0, Math.PI / 2]; // lays a capsule on its side
 const flesh = (c) => S(c, 0.52, 0, 0.1);
@@ -160,7 +160,7 @@ const belt = (y, c = LEATHER) => [['cyl', [0.225, 0.228, 0.075, 18, 0.74], [0, y
 const mantle = (c, k, trim) => { const rows = [[0.735, 0.1, 0.1], [0.71, 0.19, 0.145], [0.665, 0.31, 0.2], [0.59, 0.385, 0.245], [0.47, 0.415, 0.275], [0.37, 0.43, 0.292]], fold = (x, y) => 0.013 * Math.sin(Math.asin(Math.max(-1, Math.min(1, x / 0.43))) * 9) * Math.max(0, (0.62 - y) * 4), at = (r) => r.map(([y, a, b]) => [y, a * k, b * k, 0.008]);
   return [form(at(rows), c, low, { swell: fold, nu: 44, nv: 16 }), ...(trim ? [form(at([[0.385, 0.436, 0.298], [0.372, 0.44, 0.302], [0.352, 0.436, 0.298]]), trim, low, { swell: fold, nu: 44, nv: 3 })] : [])]; }; // a short cape over both shoulders
 const vest = (c, k) => form(times(CHEST.filter(([y]) => y > 0.1 && y < 0.6).map(([y, a, b]) => [y, a, b, 0]), k), c, low, { swell: muscle(0.45), nu: 36, nv: 20 });
-const hood = (c, trim, gap) => [['shell', [0.205, 0.245, 0.228, gap], [0, 0.15, 0.022], c], ['shell', [0.206, 0.246, 0.229, 0, 0.82], [0, 0.15, 0.022], c], ['lock', [[[0, 0.36, 0.1], [0, 0.32, 0.2], [0, 0.23, 0.29], [0, 0.12, 0.33]], 0.13, 0.02, 9], [0, 0, 0], c], ...[-1, 1].map((s) => ['lock', [[[0, 0.335, -0.155], [s * 0.075, 0.318, -0.158], [s * 0.148, 0.245, -0.13], [s * 0.176, 0.13, -0.11], [s * 0.15, 0.01, -0.118], [s * 0.08, -0.06, -0.14]], 0.02, 0.022, 16], [0, 0, 0], trim])];
+const hood = (c, trim, gap) => [['shell', [0.205, 0.245, 0.228, gap], [0, 0.15, 0.022], c], ['shell', [0.206, 0.246, 0.229, 0, 0.82], [0, 0.15, 0.022], c], ['lock', [[[0, 0.3, 0.09], [0, 0.26, 0.15], [0, 0.17, 0.2], [0, 0.05, 0.22]], 0.12, 0.04, 9], [0, 0, 0], c], ...[-1, 1].map((s) => ['lock', [[[0, 0.335, -0.155], [s * 0.075, 0.318, -0.158], [s * 0.148, 0.245, -0.13], [s * 0.176, 0.13, -0.11], [s * 0.15, 0.01, -0.118], [s * 0.08, -0.06, -0.14]], 0.02, 0.022, 16], [0, 0, 0], trim])];
 function heroParts(cls) {
   return once('h' + cls, () => {
     const L = LOOK[cls], b = person(L, cls), weapR = [], weapL = [], left = [], shine = [], H = -0.37; // H: the hand, below the elbow
@@ -240,9 +240,9 @@ function heroParts(cls) {
       b.head.push(...hood(cloak, S(0x22242c, 0.9, 0, 0.6), 0.9), ['lathe', [[[0.11, -0.1], [0.175, -0.1], [0.208, -0.068], [0.198, -0.03], [0.16, -0.01], [0.12, -0.03]], 0.35], [0, 0, 0], red], ['lathe', [[[0.13, -0.145], [0.2, -0.145], [0.225, -0.115], [0.205, -0.085], [0.16, -0.08]], -0.3], [0, 0, 0.004], S(0x78141c, 0.93, 0, 0.6)],
         ...tuft(8, (t) => [t * 0.1, 0.296 - t * t * 0.02, -0.16 + t * t * 0.03], (t, i) => [t * 0.115 + 0.022, 0.2 - (i % 3) * 0.012, -0.186 + t * t * 0.045], 0.02, 0.0045, L.hair, 17, 0.016));
       b.torso.push(vest(S(0x2f2a28, 0.6, 0, 0.6), 0.99), ...[-0.62, 0.62].map((a) => ['round', [0.05, 0.8, 0.028, 0.01], [0, 0.38, -0.196], LEATHER, [0.02, 0, a]]), ...[0, 1, 2].map((i) => ['cyl', [0.011, 0.005, 0.13, 4], [-0.09 + i * 0.055, 0.42 - i * 0.045, -0.222], STEEL, [0, 0, 0.62]]));
-      b.cape.push(['drape', [0.2, 0.33, 0.85, -0.85, 1.7], [0, 0.235, 0.035], cloak], ...[-0.085, 0.06].map((x, i) => ['drape', [0.216, 0.36, 1.05 + i * 0.2, x - 0.13 + i * 0.14, 0.24], [0, 0.2 - i * 0.1, 0.045], red]));
-      b.hips.push(...belt(0.1), ['round', [0.09, 0.13, 0.07, 0.02], [0.2, 0.02, -0.06], LEATHER], ['round', [0.08, 0.11, 0.06, 0.02], [-0.2, 0.03, -0.05], LEATHER]); b.skirt.push(['robe', [0.245, 0.335, 0.34, 5, 0.1], [0, -0.11, 0], S(0x20222a, 0.9, 0, 0.6)]);
-      b.upper.push(['ell', [0.125, 0.09, 0.125], [0, 0.03, 0], S(0x2f2a28, 0.6, 0, 0.6)]); b.fore.push(['cyl', [0.082, 0.067, 0.22], [0, -0.19, 0], LEATHER], ['ell', [0.054, 0.066, 0.064], [0, H, 0], cloak]);
+      b.cape.push(['drape', [0.2, 0.33, 0.85, -0.85, 1.7], [0, 0.235, 0.035], cloak], ...[-0.085, 0.06].map((x, i) => ['drape', [0.216, 0.42, 1.35 + i * 0.25, x - 0.17 + i * 0.14, 0.34], [0, 0.05 - i * 0.12, 0.045], red]));
+      b.hips.push(...belt(0.1), ['round', [0.09, 0.13, 0.07, 0.02], [0.2, 0.02, -0.06], LEATHER], ['round', [0.08, 0.11, 0.06, 0.02], [-0.2, 0.03, -0.05], LEATHER]); b.skirt.push(['robe', [0.24, 0.41, 0.56, 8, 0.15], [0, -0.2, 0], S(0x1b1c24, 0.92, 0, 0.6)]);
+      b.upper.push(['ell', [0.116, 0.075, 0.116], [0, 0.035, 0], S(0x26242a, 0.7, 0, 0.6)]); b.fore.push(['cyl', [0.082, 0.067, 0.22], [0, -0.19, 0], LEATHER], ['ell', [0.054, 0.066, 0.064], [0, H, 0], cloak]);
       weapR.push(...dagger(1)); weapL.push(...dagger(1));
     }
     if (cls === 'brute') { // no weapon: two fists wrapped in stone and chain
@@ -270,27 +270,28 @@ function heroParts(cls) {
 /** A hero as a real skeleton: hips carry the legs, the chest carries the head and arms, hands hold the
  *  weapons. rig.js moves it. BUILD changes the skeleton itself: overall size, arm length, and how far out
  *  the shoulders, legs and head sit. */
-const slim = (shoulder) => ({ size: 1, arm: 1, shoulder, drop: 0, leg: 0.125, headY: -0.045, headZ: 0, head: 1 });
-const BUILD = { wizard: slim(0.335), archer: slim(0.335), healer: slim(0.32), assassin: slim(0.34), brute: { size: 1.3, arm: 1.2, shoulder: 0.5, drop: 0.03, leg: 0.175, headY: -0.05, headZ: -0.15, head: 0.95 } }, USUAL = { size: 1, arm: 1, shoulder: 0.36, drop: 0, leg: 0.125, headY: -0.045, headZ: 0, head: 1 };
+// Grown-up proportions: a figure is about seven heads tall, half of it legs. `thin`: how slender body and limbs are, against the shapes above
+const slim = (shoulder, thin = 0.88) => ({ size: 1, arm: 1.03, shoulder, drop: 0.015, leg: 0.108, headY: -0.08, headZ: 0.005, head: 0.79, thin });
+const BUILD = { wizard: slim(0.295), archer: slim(0.292), healer: slim(0.28, 0.86), assassin: slim(0.292, 0.87), knight: slim(0.318, 0.91), warrior: slim(0.335, 0.95), brute: { size: 1.3, arm: 1.16, shoulder: 0.47, drop: 0.03, leg: 0.165, headY: -0.05, headZ: -0.13, head: 0.82, thin: 0.95 } };
 export function hero(cls) {
-  const B = BUILD[cls] || USUAL, q = heroParts(cls), root = new THREE.Group(), body = new THREE.Group(), j = (x, y, z, ...kids) => { const g = new THREE.Group(); g.position.set(x, y, z); g.add(...kids); return g; };
+  const B = BUILD[cls], K = B.thin, q = heroParts(cls), root = new THREE.Group(), body = new THREE.Group(), fit = (g, y = 1, k = K) => { const o = copy(g); o.scale.set(k, y, k); return o; }, j = (x, y, z, ...kids) => { const g = new THREE.Group(); g.position.set(x, y, z); g.add(...kids); return g; };
   const o = { root, body, cls, size: B.size };
   o.handL = j(0, HAND, 0, copy(q.weapL)); o.handR = j(0, HAND, 0, copy(q.weapR)); o.handL.children[0].userData.weapon = o.handR.children[0].userData.weapon = true;
-  o.elbowL = j(0, -0.36, 0, copy(q.foreL), o.handL); o.elbowR = j(0, -0.36, 0, copy(q.fore), o.handR);
-  o.armL = j(-B.shoulder, SHOULDER - WAIST - B.drop, 0, copy(q.upper), o.elbowL); o.armR = j(B.shoulder, SHOULDER - WAIST - B.drop, 0, copy(q.upper), o.elbowR);
+  o.elbowL = j(0, -0.36, 0, fit(q.foreL), o.handL); o.elbowR = j(0, -0.36, 0, fit(q.fore), o.handR);
+  o.armL = j(-B.shoulder, SHOULDER - WAIST - B.drop, 0, fit(q.upper), o.elbowL); o.armR = j(B.shoulder, SHOULDER - WAIST - B.drop, 0, fit(q.upper), o.elbowR);
   o.armL.scale.setScalar(B.arm); o.armR.scale.setScalar(B.arm); body.scale.setScalar(B.size);
-  o.head = j(0, NECK - WAIST + B.headY, B.headZ, copy(q.head)); o.head.scale.setScalar(B.head); o.cape = j(0, SHOULDER - WAIST, 0, copy(q.cape)); o.torso = copy(q.torso);
+  o.head = j(0, NECK - WAIST + B.headY, B.headZ, copy(q.head)); o.head.scale.setScalar(B.head); o.cape = j(0, SHOULDER - WAIST, 0, fit(q.cape)); o.torso = fit(q.torso);
   o.chest = j(0, WAIST, 0, o.torso, o.head, o.cape, o.armL, o.armR);
-  o.footL = j(0, -SHIN, 0, copy(q.foot)); o.footR = j(0, -SHIN, 0, copy(q.foot));
-  o.kneeL = j(0, -THIGH, 0, copy(q.shin), o.footL); o.kneeR = j(0, -THIGH, 0, copy(q.shin), o.footR);
-  o.legL = j(-B.leg, 0, 0, copy(q.thigh), o.kneeL); o.legR = j(B.leg, 0, 0, copy(q.thigh), o.kneeR);
-  o.skirt = copy(q.skirt); o.hips = j(0, HIP, 0, copy(q.hips), o.skirt, o.legL, o.legR, o.chest);
+  o.footL = j(0, -SHIN, 0, fit(q.foot, 1, 0.92)); o.footR = j(0, -SHIN, 0, fit(q.foot, 1, 0.92));
+  o.kneeL = j(0, -THIGH, 0, fit(q.shin, 1.064), o.footL); o.kneeR = j(0, -THIGH, 0, fit(q.shin, 1.064), o.footR);
+  o.legL = j(-B.leg, 0, 0, fit(q.thigh, 1.08), o.kneeL); o.legR = j(B.leg, 0, 0, fit(q.thigh, 1.08), o.kneeR);
+  o.skirt = fit(q.skirt, 1.05); o.hips = j(0, HIP, 0, fit(q.hips), o.skirt, o.legL, o.legR, o.chest);
   o.skirtMorph = o.skirt.children[0]?.morphTargetInfluences; o.capeMorph = o.cape.children[0].children[0].children[0]?.morphTargetInfluences;
   body.rotation.order = 'YXZ'; o.legL.rotation.order = o.legR.rotation.order = 'ZYX'; o.hips.rotation.order = o.chest.rotation.order = o.head.rotation.order = 'YXZ';
   body.add(o.hips); root.add(body);
   return o;
 }
-export const HAND = -0.37, THIGH = 0.5, SHIN = 0.47, SOLE = 0.09;
+export const HAND = -0.37, THIGH = 0.54, SHIN = 0.5, SOLE = 0.09; // hips to sole: thigh + shin + sole = HIP
 
 // ---- Monsters ----------------------------------------------------------------------------------------
 function enemyParts(k) {
@@ -330,7 +331,7 @@ export function enemy(k) {
   const q = enemyParts(k), root = new THREE.Group(), body = new THREE.Group(), o = { root, body, k };
   root.add(body);
   if (k === 'z') {
-    o.torso = at(copy(q.torso), 0, 0.95, 0.04); o.torso.rotation.x = -0.24; o.head = at(copy(q.head), 0.02, 1.69, -0.2); o.armL = at(copy(q.armL), -0.32, 1.52, -0.1); o.armR = at(copy(q.armR), 0.32, 1.44, -0.1); o.legL = at(copy(q.leg), -0.12, 0.96, 0.03); o.legR = at(copy(q.leg), 0.12, 0.96, 0.03);
+    o.torso = at(copy(q.torso), 0, 0.95, 0.04); o.torso.rotation.x = -0.24; o.head = at(copy(q.head), 0.02, 1.7, -0.2); o.head.scale.setScalar(0.86); o.armL = at(copy(q.armL), -0.32, 1.52, -0.1); o.armR = at(copy(q.armR), 0.32, 1.44, -0.1); o.legL = at(copy(q.leg), -0.12, 0.96, 0.03); o.legR = at(copy(q.leg), 0.12, 0.96, 0.03);
     body.add(o.torso, o.head, o.armL, o.armR, o.legL, o.legR);
   } else if (k === 'c') {
     o.torso = at(copy(q.torso), 0, 0.55, 0); o.head = at(copy(q.head), 0, 0.58, -0.45);
@@ -433,6 +434,19 @@ export const PROPS = {
   grave: () => merged([['round', [0.74, 0.8, 0.17, 0.035], [0, 0.4, 0], STONE, [-0.1, 0, 0.08]], ['cyl', [0.37, 0.37, 0.17, 20], [-0.063, 0.79, 0.078], STONE, [Math.PI / 2 - 0.1, 0, 0.08]], ['round', [0.36, 0.06, 0.03, 0.01], [-0.05, 0.76, -0.015], STONE2, [-0.1, 0, 0.08]], ['round', [0.06, 0.4, 0.03, 0.01], [-0.045, 0.68, -0.02], STONE2, [-0.1, 0, 0.08]], ['ell', [0.46, 0.15, 0.95], [0, 0.03, -0.95], S(0x2e2620, 1, 0, 1)]]),
   lantern: () => merged([['cyl', [0.2, 0.26, 0.3, 10], [0, 0.1, 0], STONE2], ['cyl', [0.05, 0.075, 3.0, 10], [0, 1.55, 0], IRON], ['ell', [0.09, 0.06, 0.09], [0, 0.45, 0], IRON], ['tube', [[[0, 2.75, 0], [0.12, 3.06, 0], [0.45, 3.14, 0], [0.72, 3.02, 0]], 0.032], [0, 0, 0], IRON], ['cone', [0.27, 0.17, 6], [0.72, 2.97, 0], IRON], ['cyl', [0.2, 0.2, 0.04, 6], [0.72, 2.87, 0], IRON], ['cyl', [0.17, 0.13, 0.05, 6], [0.72, 2.32, 0], IRON], ...[0, 1, 2, 3, 4, 5].map((i) => ['cyl', [0.011, 0.011, 0.54, 5], [0.72 + Math.cos(i * 1.047) * 0.16, 2.6, Math.sin(i * 1.047) * 0.16], IRON])]),
 };
+/** Snowy hills and broken towers beyond the water: one mesh, only ever seen as pale shapes in the haze */
+export function horizon() {
+  const list = [], N = 96, dark = S(0x37303f), hill = S(0x8d8495), wall = (a, r, w, h, d, y = 0, off = 0, lean = 0) => { const x = Math.cos(a) * r - Math.sin(a) * off, z = Math.sin(a) * r + Math.cos(a) * off; const g = shape(['box', [d, h, w], [0, h / 2, 0], dark, [lean, 0, 0]]); g.applyMatrix4(new THREE.Matrix4().makeRotationY(-a)); g.translate(x, y, z); list.push(g); };
+  for (const [R, low2, up, k] of [[172, 3, 8, 1], [215, 7, 15, 2.3]]) { const v = [], at2 = (i) => { const a = (i / N) * Math.PI * 2, h = low2 + up * Math.max(0, 0.5 + Math.sin(a * 5 * k + k) * 0.28 + Math.sin(a * 11 + k * 2) * 0.17 + Math.sin(a * 23 * k) * 0.07); return [Math.cos(a) * R, h, Math.sin(a) * R]; };
+    for (let i = 0; i < N; i++) { const a = at2(i), b = at2(i + 1), f = 0.82; v.push(a[0], a[1], a[2], b[0], b[1], b[2], a[0] * f, -3, a[2] * f, b[0], b[1], b[2], b[0] * f, -3, b[2] * f, a[0] * f, -3, a[2] * f); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); g.computeVertexNormals(); list.push(paint(g, hill)); }
+  for (let i = 0; i < 9; i++) { // each a cluster: a tower or two with bitten tops, a stretch of wall, sometimes an arch
+    const a = i * 0.698 + jit(i) * 0.3, r = 150 + jit(i + 5) * 14, big = 0.75 + jit(i + 9) * 0.6, y = -1; wall(a, r, 7 * big, 21 * big, 6, y, 0); wall(a, r, 2.4 * big, 4 * big, 5, y + 21 * big, -2 * big); wall(a, r, 1.6 * big, 2.2 * big, 5, y + 21 * big, 2.4 * big);
+    wall(a, r, 13 * big, 8 * big, 4, y, 9 * big); wall(a, r, 5 * big, 3 * big, 4, y + 8 * big, 7 * big); wall(a, r, 4.5 * big, 13 * big, 5, y, -11 * big, 0.03); wall(a, r, 1.6 * big, 2 * big, 4, y + 13 * big, -12 * big);
+    if (i % 2 === 0) { wall(a, r, 2.6 * big, 15 * big, 4, y, 17 * big); for (let n = 0; n < 7; n++) { const t = (n / 6) * Math.PI; wall(a, r, 2.3 * big, 2.2 * big, 4, y + 14 * big + Math.sin(t) * 4.6 * big, 21.6 * big - Math.cos(t) * 4.6 * big); } wall(a, r, 2.8 * big, 17 * big, 4, y, 26.5 * big); } else { wall(a, r, 3 * big, 6 * big, 4, y, 20 * big, -0.05); wall(a, r, 2 * big, 10 * big, 4, y, 24 * big); }
+  }
+  const o = new THREE.Mesh(merged(list), new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })); o.frustumCulled = false; o.matrixAutoUpdate = false; return o;
+}
 export const lanternGlass = () => merged([['cyl', [0.13, 0.11, 0.48, 6], [0.72, 2.6, 0], 0xffffff]]);
 
 export function shrine() {

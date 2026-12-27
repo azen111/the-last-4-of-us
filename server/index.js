@@ -187,7 +187,7 @@ wss.on('connection', (ws) => {
     else if (room.gate && ['in', 'pow', 'vote', 'answer'].includes(m.k)) return; // too early
     else if (m.k === 'in' && g) {
       g.input(i, { seq: num(m.s, 0, 1e9), mx: num(m.x, -1, 1), mz: num(m.z, -1, 1), yaw: num(m.w, -1e4, 1e4), b: num(m.b, 0, 15) | 0 });
-    } else if (m.k === 'pow' && g) g.power(i, ['summon', 'dark', 'curse', 'fake', 'ritual', 'snare', 'shades', 'blink', 'nova', 'reap'].includes(m.p) ? m.p : '');
+    } else if (m.k === 'pow' && g) g.power(i, ['summon', 'dark', 'curse', 'fake', 'ritual'].includes(m.p) ? m.p : '');
     else if (m.k === 'vote' && g) g.vote(i, m.t);
     else if (m.k === 'answer' && g) g.answer(i, m.v === 1);
     else if (m.k === 'pick' && !g) {

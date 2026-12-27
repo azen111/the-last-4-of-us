@@ -175,6 +175,7 @@ body.mobile .touch { display: block; } body.mobile .desk { display: none; }
 #tjump { width: 60px; height: 60px; right: calc(20px + var(--r)); bottom: calc(44px + var(--b)); }
 #tuse { width: 62px; height: 62px; right: calc(196px + var(--r)); bottom: calc(26px + var(--b)); }
 #tuse::before { content: ''; position: absolute; inset: -5px; border-radius: 50%; background: conic-gradient(var(--gold) calc(var(--q, 0) * 1%), transparent 0); -webkit-mask: radial-gradient(circle, transparent 64%, #000 66%); mask: radial-gradient(circle, transparent 64%, #000 66%); }
+#hud.witch #tuse, .witch #touch #tuse { display: none; } /* she has nothing to use */
 #touch #tuse.ready { border-color: var(--gold); color: var(--gold); opacity: 1; animation: call 1s infinite; } @keyframes call { 50% { box-shadow: 0 0 0 7px rgba(255, 200, 87, .24); } }
 body.mobile #spbox { display: none; } body.mobile #log { bottom: auto; top: calc(172px + var(--t)); max-height: 84px; font-size: 14px; } body.mobile #chat { top: calc(12px + var(--t)); bottom: auto; }
 body.mobile #self { width: min(220px, 30vw); }

@@ -161,17 +161,21 @@ const FA = {}, FB = {}, T = new THREE.Vector3(), P = {};
  *  face, pose, poseT, tumble. `ground` is the height of the floor here. */
 export function poseHero(h, p, dt, time, ground) {
   // How it really moves
-  let dx = p.x - (h.px ?? p.x), dz = p.z - (h.pz ?? p.z); if (hypot(dx, dz) > 2.5) { dx = dz = 0; h.yaw = p.face ?? p.yaw; h.vx = h.vz = 0; }
+  let dx = p.x - (h.px ?? p.x), dz = p.z - (h.pz ?? p.z); if (hypot(dx, dz) > 2.5) { dx = dz = 0; h.yaw = p.face ?? p.yaw; h.vx = h.vz = h.spinV = 0; }
   h.px = p.x; h.pz = p.z;
   if (dt > 0) { const k = ease(15, dt); h.vx = lerp(h.vx || 0, dx / dt, k); h.vz = lerp(h.vz || 0, dz / dt, k); }
-  const sp = min(11, hypot(h.vx || 0, h.vz || 0)), moving = soft((sp - 0.25) / 1.1), run = soft((sp - 2.2) / 2.8), way = atan2(-h.vx, -h.vz);
+  const sp = (h.sp = min(11, hypot(h.vx || 0, h.vz || 0))), moving = soft((sp - 0.25) / 1.1), run = soft((sp - 2.2) / 2.8), way = atan2(-h.vx, -h.vz);
 
   // Which way the body faces: where it runs, or at the enemy while fighting
   h.aimT = max(0, (h.aimT || 0) - dt); h.faceT = max(0, (h.faceT || 0) - dt);
   const fight = h.aimT > 0 || p.shield, was = h.yaw ?? p.yaw, floats = p.st === 'ghost', busy = p.act || p.pose;
   const want = p.face !== undefined ? p.face : h.faceT > 0 ? h.face : fight || p.act ? p.yaw : sp > 0.7 ? way : was;
-  h.yaw = was + wrap(want - was) * ease(fight ? 22 : 12, dt);
-  h.turnV = lerp(h.turnV || 0, dt > 0 ? wrap(h.yaw - was) / dt : 0, ease(8, dt));
+  // Standing still, the feet follow once the head has looked far enough to one side for a moment
+  const over = p.st === 'up' && !busy && p.face === undefined && !fight && sp < 0.5 ? abs(wrap(p.yaw - was)) : 0; h.lookT = over > 1.15 ? (h.lookT || 0) + dt : 0; if (h.lookT > 0.35) h.pivot = 1; if (over < 0.12) h.pivot = 0;
+  // The body turns like something with weight: it starts to turn, swings round and settles, instead of snapping
+  const aimed = h.pivot ? p.yaw : want, w = fight || h.faceT > 0 ? 24 : h.pivot ? 7 : p.face !== undefined ? 14 : 13, most = fight || h.faceT > 0 ? 30 : h.pivot ? 4.2 : 11, left = min(dt, 0.1), n = Math.ceil(left / 0.012) || 1, gap = wrap(aimed - was);
+  let y = -gap, v = h.spinV || 0; for (let i = 0; i < n; i++) { const d = left / n; v += (-w * w * y - 2 * w * v) * d; v = clamp(v, -most, most); y += v * d; }
+  h.spinV = v; h.yaw = wrap(aimed + y); h.turnV = lerp(h.turnV || 0, dt > 0 ? wrap(h.yaw - was) / dt : 0, ease(10, dt)); const ahead = clamp(wrap(aimed - h.yaw), -0.9, 0.9);
   h.root.position.set(p.x, p.y, p.z); h.root.rotation.y = h.yaw;
 
   // Running sideways or backwards while aiming: the hips turn toward the run, the chest stays on target
@@ -187,11 +191,13 @@ export function poseHero(h, p, dt, time, ground) {
   for (const [f, x, y, z, t] of [[FA, 'ax', 'ay', 'az', 'ap'], [FB, 'bX', 'bY', 'bZ', 'bp']]) { P[x] = P[x] * idle - sin(rest) * f.d * moving; P[y] = f.y * moving; P[z] = P[z] * idle + (cos(rest) * f.d + under) * moving; P[t] = f.p * moving * (h.back ? 0.5 : 1); }
   P.hy = P.hy * idle - 0.035 - run * 0.05 * moving - lerp(-0.018, 0.05, run) * cos(4 * PI * (h.u - duty / 2)) * moving;
   P.hs = idle * sin(time * 0.55 + h.root.id) * 0.022 + swing * 0.02; P.hz = -swing * 0.05 + idle * sin(time * 0.55 + h.root.id) * 0.025;
+  // Turning on the spot: the feet lift and step round one after the other
+  { const t = (h.pace = lerp(h.pace || 0, (1 - moving) * soft((abs(h.turnV) - 0.5) / 1.6) * (p.st === 'up' && !p.pose ? 1 : 0), ease(12, dt))); if (t > 0.01) { h.pacer = (h.pacer || 0) + dt * (1.5 + abs(h.turnV) * 0.22); for (const [side, x, y, z, q] of [[0, 'ax', 'ay', 'az', 'ap'], [0.5, 'bX', 'bY', 'bZ', 'bp']]) { const u = (h.pacer + side) % 1, up = u < 0.5 ? sin(u * 2 * PI) : 0, s = Math.sign(h.turnV); P[y] += up * 0.1 * t; P[q] -= up * 0.35 * t; P[z] += cos(u * 2 * PI) * 0.07 * t * (side ? -s : s); P[x] += up * 0.02 * t * (side ? 1 : -1); } P.hy -= 0.03 * t; } }
   P.hw = P.hw * idle + h.hw - swing * 0.17; P.hx = -run * 0.06 * dir;
   const lean = (h.lean = lerp(h.lean || 0, clamp((sp - (h.was || 0)) / (dt || 1), -30, 30) * 0.01, ease(5, dt))); h.was = sp;
-  P.cx += -lerp(0.03, 0.2, run) * moving * dir - lean + breath * 0.014 * idle + run * 0.03 * cos(4 * PI * h.u); P.cy = P.cy * idle - h.hw - (fight ? 0 : 0) + swing * (0.17 + 0.22 * run); P.cz = -P.hz * 0.8;
+  P.cx += -lerp(0.03, 0.25, run) * moving * dir - lean + breath * 0.014 * idle + run * 0.03 * cos(4 * PI * h.u); P.cy = P.cy * idle - h.hw - (fight ? 0 : 0) + swing * (0.17 + 0.22 * run); P.cz = -P.hz * 0.8;
   if (h.cls === 'brute') { P.hy -= 0.045 * moving * (1 + cos(4 * PI * (h.u - duty / 2))); P.hz -= swing * 0.07; P.hs += swing * 0.035; P.cz = -P.hz * 0.8 + swing * 0.05; } // all its weight goes into every step
-  P.bz = clamp(h.turnV * sp * 0.012, -0.22, 0.22) * (fight ? 0.3 : 1);
+  P.bz = clamp(h.turnV * sp * 0.013, -0.24, 0.24) * (fight ? 0.3 : 1); if (!fight) P.cy += ahead * 0.38;
   // Arms swing against the legs, bent more the faster it goes, and less with a heavy weapon
   const heavy = h.cls === 'knight' || h.cls === 'assassin' ? 0.6 : h.cls === 'warrior' ? 0.25 : STAFF[h.cls] ? 0.5 : 1, amp = lerp(0.42, 0.85, run) * moving;
   P.Rx = lerp(P.Rx, heavy < 1 ? P.Rx : 0.05, run) + swing * amp * heavy; P.Re = lerp(P.Re, h.cls === 'warrior' ? 1.25 : STAFF[h.cls] ? 1.0 : 1.35, run * moving) + swing * 0.25 * run * heavy;
@@ -262,7 +268,7 @@ function apply(h, p, P, dt, time, s) {
   const free = h.held === 'mendfriend' || h.held === 'fly' || h.held === 'plead' || h.clip?.name === 'helpup' || (h.clip?.name === 'rise' && h.clip.t < 0.8); for (const o of [h.handR, h.handL]) o.children[0].scale.setScalar(free ? 1e-4 : 1); // hands free for a friend
   if (P.two > 0.01) { h.armR.updateWorldMatrix(true, true); reach(h.armL, h.elbowL, h.chest.worldToLocal(h.handR.localToWorld(STAFF[h.cls] ? T.set(0, 0.24, 0) : T.set(0, 0, -0.42))), -1, P.two); }
   // Cloth: the skirt gives way to each knee, the cape swings behind like a weight on a string
-  const m = h.skirtMorph; if (m) { const l = [h.legL.rotation.x + P.hx, h.legR.rotation.x + P.hx], f = [P.az - P.hf, P.bZ - P.hf]; for (let i = 0; i < 2; i++) { m[i] = STAFF[h.cls] ? clamp(l[i] * 1.2, 0, 1.6) : clamp(l[i] * 0.85 - 0.1, 0, 1.25); m[i + 2] = clamp(-f[i] * 1.5 - 0.1, 0, 1.2); } }
+  const m = h.skirtMorph; if (m) { const l = [h.legL.rotation.x + P.hx, h.legR.rotation.x + P.hx], f = [P.az - P.hf, P.bZ - P.hf]; for (let i = 0; i < 2; i++) { m[i] = STAFF[h.cls] || h.cls === 'assassin' ? clamp(l[i] * 1.2, 0, 1.6) : clamp(l[i] * 0.85 - 0.1, 0, 1.25); m[i + 2] = clamp(-f[i] * 1.5 - 0.1 + s.run * 0.3, 0, 1.2); } }
   const aimAt = -0.05 - s.sp * 0.075 + P.cape - max(0, P.bx) * 0.05; h.capeV = ((h.capeV || 0) + (aimAt - (h.capeA || 0)) * 70 * min(dt, 0.04)) * Math.exp(-7 * min(dt, 0.04)); h.capeA = clamp((h.capeA || 0) + h.capeV * min(dt, 0.04), -1.5, 0.12);
   h.cape.rotation.x = min(0.1, h.capeA - P.cx * 0.6); if (h.capeMorph) { h.capeMorph[0] = clamp(-h.capeA * 0.8, 0, 1); h.capeMorph[1] = sin(time * (3 + s.run * 6)) * (0.35 + s.run * 0.9); }
   if (h.nock) { h.nock.visible = s.drawn > 0.25; h.nock.position.set(0.06, lerp(1.46, 1.55, s.drawn), -lerp(0.5, 0.02, s.drawn) - 0.42); }

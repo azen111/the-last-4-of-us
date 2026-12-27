@@ -182,26 +182,15 @@ export function botHunt(m, p) {
   if (p === w) {
     if (h.knees > 0) return steer(p, null, 0, up[0], m.rand() < 0.3 ? ATTACK : 0); // fighting to get up
     if (h.stun > 0 || !up.length) return steer(p, null, 0, up[0]);
-    const fallen = near(m.runners.filter((q) => q.st === 'down'), p, 12), guard = near(up, p);
-    if (fallen && !h.claw && !h.nova && !h.reap && (p.act === 'devour' ? p.prog > 0.4 || dist(guard, p) > 5 : dist(guard, p) > 7 || a.greed)) { // take the fallen, if nobody stands over them
-      if (a.over !== fallen.i) { a.over = fallen.i; a.greed = m.rand() < 0.35; }
-      return dist(p, fallen) < WITCH.devour.reach - 0.6 ? steer(p, null, 0, fallen, INTERACT) : steer(p, fallen, 1.5, null);
-    }
-    if (h.reap) { a.hold ??= WITCH.reap.min + m.rand() * 0.9; const q = near(up, p), go = h.reap.t > a.hold; if (go) a.hold = null; return steer(p, q, 2, q, go ? ATTACK : 0); }
     a.t = (a.t || 0) - STEP;
-    const helper = up.find((q) => q.act === 'revive' || q.act === 'drink'); // she punishes whoever kneels or drinks
+    const helper = up.find((q) => q.act === 'drink'); // she punishes whoever drinks
     if (a.t <= 0 || a.prey?.st !== 'up') { a.t = 2.2; a.prey = helper && dist(helper, w) < 22 ? helper : [...up].sort((x, y) => dist(x, w) + x.hp * 0.08 - dist(y, w) - y.hp * 0.08)[0]; }
-    const q = a.prey, d = dist(p, q), facing = turnTo(p, q) < 0.35, close = up.filter((x) => dist(x, w) < WITCH.nova.r - 1.5).length;
-    if (close >= Math.min(2, up.length) && m.rand() < STEP * 0.8) m.power(p.i, 'nova');
-    if (d < 6 && m.rand() < STEP * 0.7) m.power(p.i, 'snare');
-    if (d < (h.rage ? 12 : 6.5) && facing && w.atkCd > 0.3 && m.rand() < STEP * 0.9) { a.hold = null; m.power(p.i, 'reap'); }
-    if (d < 25 && m.rand() < STEP * 0.5) m.power(p.i, 'shades');
-    if (d > 8 && d < 17 && facing && m.rand() < STEP * 1.6) m.power(p.i, 'blink');
+    const q = a.prey, d = dist(p, q), facing = turnTo(p, q) < 0.35;
     const vx = (q.x - (a.sx ?? q.x)) / STEP, vz = (q.z - (a.sz ?? q.z)) / STEP, ahead = a.who === q.i && Math.hypot(vx, vz) < 14 ? Math.min(0.7, d / 16) : 0; a.sx = q.x; a.sz = q.z; a.who = q.i;
     a.vx = (a.vx || 0) + (vx * (ahead > 0) - (a.vx || 0)) * 0.15; a.vz = (a.vz || 0) + (vz * (ahead > 0) - (a.vz || 0)) * 0.15; // cut them off instead of trailing behind
     let to = { x: q.x + a.vx * ahead, z: q.z + a.vz * ahead }; const rock = m.world.near(p.x, p.z).find((o) => o.r > WITCH.fly.slip && dist(o, p) < o.r + 4); if (rock && d > 4) to = around(p, to, rock, rock.r + 1.2);
     const leap = p.soar <= 0 && d > 5 && d < 11 && facing && m.rand() < STEP * 0.9 ? 1 : 0;
-    return steer(p, to, d < 3 ? 2.4 : 0.5, q, leap | (d < WITCH.claw.reach + 1.6 ? ATTACK : d < 24 && d > 6 && m.rand() < 0.1 ? SPECIAL : 0));
+    return steer(p, to, d < 3 ? 2.4 : 0.5, q, leap | (d < WITCH.claw.reach + 1.6 ? ATTACK : 0) | (p.spCd <= 0 && facing && d < 12 && m.rand() < STEP * 2 ? SPECIAL : 0));
   }
   if (p.st !== 'up') return { mx: 0, mz: 0, yaw: p.yaw, b: 0 };
   if (h.knees > 0 && Math.hypot(w.x, w.z) < h.storm) return steer(p, w, 2, w, dist(p, w) < WITCH.knees.reach - 0.3 ? INTERACT : 0); // finish her
@@ -211,22 +200,20 @@ export function botHunt(m, p) {
   // They see a blow coming, and get it right about as often as a person does: decided once for each blow
   const c = h.claw; if (c && a.saw !== h.swungAt) { a.saw = h.swungAt; a.will = m.rand() < tune.hunt_bot; a.late = 0.08 + m.rand() * 0.16; }
   if (c && a.will && c.t < a.late + 0.06 && d < WITCH.claw.reach + 2.2 && p.puff >= 1 && !(p.shield > 0)) { a.will = false; const s = p.i % 2 ? 1 : -1; return roll({ x: p.x + (p.x - w.x) * 0.4 - (p.z - w.z) * s, z: p.z + (p.z - w.z) * 0.4 + (p.x - w.x) * s }); }
-  const cut = h.reap?.fall > 0 && d < WITCH.reap.reach + 0.6 ? h.swungAt + h.reap.yaw : null; // the scythe flashes: now
+  const cut = h.scythe?.fall > 0 && d < WITCH.scythe.reach + 0.6 ? h.scythe : null; // the scythe flashes: now
   if (cut !== null && a.cut !== cut) { a.cut = cut; if (m.rand() < tune.hunt_bot && p.puff >= 1) return roll({ x: p.x * 2 - w.x + (p.z - w.z), z: p.z * 2 - w.z - (p.x - w.x) }); }
   const fly = h.cuts.find((o) => !o.hit.has(p.i) && Math.hypot(p.x - o.x - o.dx * o.d, p.z - o.z - o.dz * o.d) < 4), ring = m.waves.find((o) => !o.hit.has(p.i) && dist(p, o) - o.d < 1.8 && dist(p, o) > o.d);
   const come = fly || ring; if (come && a.come !== come) { a.come = come; if (m.rand() < tune.hunt_bot && p.puff >= 1) return roll({ x: come.x, z: come.z }); }
-  const blow = [...m.blows, ...h.traps.map((o) => ({ ...o, r: WITCH.snare.radius }))].filter((b) => dist(p, b) < b.r + 0.7 && b.t < 1).sort((x, y) => x.t - y.t)[0];
+  const blow = m.blows.filter((b) => dist(p, b) < b.r + 0.7 && b.t < 1).sort((x, y) => x.t - y.t)[0];
   if (blow) {
     if (a.felt !== Math.round((m.t + blow.t) * 10)) { a.felt = Math.round((m.t + blow.t) * 10); a.heed = m.rand() < tune.hunt_bot + 0.2; }
     if (a.heed) { const out = { x: p.x * 2 - blow.x + 0.01, z: p.z * 2 - blow.z }; return blow.t < 0.3 && p.puff >= 1 ? roll(out) : steer(p, clear(out), 0, null); }
   }
   if (home > h.storm - 2) return steer(p, PORTAL, 13, d < 20 ? w : null, shot && d < 20 ? ATTACK : 0);
-  if (h.reap && !h.reap.fall && !shot && d < WITCH.reap.reach + 1.5 && w.act !== 'devour') return steer(p, clear(away), 0, w); // the scythe is up: back off
-  const busy = dazed || w.act === 'devour' || d > 9 || (near(up, w) !== p && d > 6);
+  if (h.scythe && !h.scythe.fall && !shot && d < WITCH.scythe.reach + 1.5) return steer(p, clear(away), 0, w); // the scythe is up: back off
+  const busy = dazed || d > 9 || (near(up, w) !== p && d > 6);
   if (p.act === 'drink' && d > 4) return steer(p, d < 12 ? clear(away) : null, 0, null, INTERACT);
   if (p.hp < p.max * 0.5 && p.flask > 0 && busy && d > 6) return steer(p, clear(away), 0, null, INTERACT);
-  const down = near(m.runners.filter((q) => q.st === 'down'), p, 40);
-  if (down && (dazed || dist(down, w) > 7 || p.act === 'revive') && (up.length < 2 || near(up, down) === p)) return dist(p, down) < 2.4 ? steer(p, null, 0, down, INTERACT) : steer(p, down, 1.6, null);
   if (p.cls === 'healer' && p.spCd <= 0 && up.some((q) => q.hp < q.max * 0.65 && dist(p, q) < 8)) return steer(p, null, 0, null, SPECIAL);
   const foe = near(m.enemies, p, 5); if (foe && d > 7) return fight(m, p, foe);
   const strong = p.spCd <= 0 && p.cls !== 'healer' && (p.cls === 'knight' ? !!c && d < 7 : d < (shot || p.cls === 'brute' ? 14 : p.cls === 'assassin' ? 7 : 4.6)) ? SPECIAL : 0;
@@ -234,7 +221,7 @@ export function botHunt(m, p) {
     const s = p.i % 2 ? 1 : -1; if (d < 9 && !dazed) return steer(p, clear({ x: p.x + (p.x - w.x) - (p.z - w.z) * s * 0.7, z: p.z + (p.z - w.z) + (p.x - w.x) * s * 0.7 }), 0, w, d > 5 ? ATTACK | strong : strong);
     return steer(p, d > 17 ? w : { x: p.x - (p.z - w.z) * s, z: p.z + (p.x - w.x) * s }, 0, w, ATTACK | strong);
   }
-  const reach = p.h.attack.reach, open = dazed || w.act === 'devour' || h.nova === null && (w.atkCd > 0.75 || h.swipe === 2 || (p.i + Math.floor(m.t / 3)) % 3); // step in after her third blow, or now and then on a dare
+  const reach = p.h.attack.reach, open = dazed || w.atkCd > 0.75 || h.swipe === 2 || (p.i + Math.floor(m.t / 3)) % 3; // step in after her third blow, or now and then on a dare
   if (p.hp < p.max * 0.35 && p.flask <= 0 && !dazed && d < 8) return steer(p, clear(away), 0, null);
   if (!open && d < 8) return steer(p, clear(away), 0, w);
   return steer(p, w, reach * 0.75, w, (d < reach + 0.7 ? ATTACK : 0) | strong);

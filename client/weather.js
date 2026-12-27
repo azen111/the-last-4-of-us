@@ -1,11 +1,7 @@
 // PROTOTYPE - NOT FOR PRODUCTION
-// The time of day and the weather. Both follow from the match clock and its seed, so everybody sees the same sky.
-import { tune } from '../config.js';
+// The weather. It follows from the match clock and its seed, so everybody sees the same sky. It is always night.
 import { rng } from '../shared/world.js';
 
-const smooth = (a, b, x) => { const k = Math.min(1, Math.max(0, (x - a) / (b - a))); return k * k * (3 - 2 * k); };
-/** 1 in the evening, 0 at night. The sun is gone when the Grave King rises */
-export const evening = (t) => { const king = tune.match_len - tune.boss_left; return 1 - smooth(king * 0.56, king * 0.97, t); };
 
 // flakes: how much falls · fall: how fast · wind · rain: 0 snow, 1 sleet · fog: thicker or thinner air · cloud: how covered the sky is · light
 const KINDS = {

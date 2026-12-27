@@ -28,7 +28,6 @@ globalThis.CONFIG = {
   hunt_len: v(150, 10, 400, 5), // no clock ends the fight, but from here on the storm closes in over everyone
   hunt_from: v(16, 10, 22, 1), // where the heroes start, in metres from the middle of the arena
   hunt_bot: v(0.5, 0, 1, 0.05), // how often a bot hero rolls away from her claws in time
-  hunt_revive: v(2, 0.5, 5, 0.5),
   rally_len: v(8, 1, 15, 0.5), // the heroes gather before the vote
 
   // Runes and portal
@@ -111,40 +110,34 @@ export const SECRETS = {
 };
 
 // The witch, played by the traitor, and the duel for the portal.
-//   life: her health, in seconds of the whole team fighting without a pause, against three heroes or two. A knob for how often she wins
-//   wrath: her blows against three heroes, or two, are this many times as hard. The other knob
+//   life: her health, in seconds of the whole team fighting without a pause, against three heroes or two. The knob for how often she wins
 //   poise: seconds of the same that stagger her for `stagger` seconds (every hit then counts `crit` times), and nothing does for `immune` more
 //   mend: share of her poise that comes back each second · dazed: how long she stands still at the start · fall: her last seconds
+// She has two attacks and no more, and what they say here is what they take: claw (her attack) and scythe (her special).
 export const WITCH = {
-  life: { three: 42, two: 33 }, wrath: { three: 1.03, two: 0.8 }, poise: 6, stagger: 2.6, crit: 1.6, immune: 9, mend: 0.04, dazed: 2.6, fall: 3.4,
-  speed: 6.9,
+  life: { three: 43, two: 42 }, poise: 6, stagger: 2.6, crit: 1.6, immune: 9, mend: 0.04, dazed: 2.6, fall: 3.4,
+  speed: 7.6,
   worth: { wizard: 1.13, knight: 0.88, warrior: 0.47, archer: 1.35, healer: 2, assassin: 0.33, brute: 0.72 }, // how much of its damage each hero gets to deal in this fight, so every team has the same odds
   fear: { len: 0.8, speed: 1.2 }, // whoever she claws runs faster for a moment
   // Flying. gain: how quickly she picks up speed · brake: how quickly she stops · air: the same, off the ground
   // run: how much faster she gets by holding a straight line for `build` seconds; a sharp turn loses it
   // leap, up, down: the jump and how fast it falls · again: seconds between leaps · slip: she passes through things thinner than this
   fly: { gain: 6, brake: 3.4, air: 2.6, run: 0.14, build: 1.6, leap: 10.5, up: 16, down: 36, soar: 1.25, again: 6, slip: 0.79 },
-  // A person cannot aim like a computer can, so a witch played by one gets help. cone: how far off she may be looking · lunge, arc: extra reach and width of a claw
-  // follow: how fast a claw turns after its prey while it is raised, up to `let` seconds before it lands · lead: how much of a hero's running the hex allows for
-  help: { cone: 2.4, lunge: 1.6, arc: 0.25, follow: 4, let: 0.14, hex: 1.1, lead: 0.6, reap: 1.7, rush: 1.1 },
-  dive: { r: 3.6, dmg: 26, push: 11 }, // landing from a leap
-  // Right hand, left hand, then both: the third is slower to come and hits `both` times as hard. rest: she must breathe after it. forget: a pause this long starts again
-  claw: { reach: 4.4, arc: 1.05, dmg: 27, both: 1.45, windup: 0.42, slow: 0.62, cd: 0.95, rest: 2.1, forget: 2.6, push: 9, lunge: 3.4 },
-  hex: { range: 28, r: 3.2, dmg: 30, windup: 0.95, cd: 5 },
-  snare: { radius: 8, len: 1.3, cd: 14, windup: 0.75 }, // roots whoever is still inside when it closes
-  shades: { count: 2, most: 4, cd: 22 },
-  blink: { len: 12, time: 0.3, cd: 6 },
-  nova: { r: 8.5, dmg: 46, windup: 1.35, cd: 16 }, // she gathers the dark round herself, and it bursts. In her second form a shockwave follows: roll through it
-  // The scythe, hers to time: it is raised for at least `min` seconds and falls when she lets it, or by itself after `max`. fall: from the flash to the cut
-  // crescent: in her second form the cut flies on. wide: half its width
-  reap: { min: 0.55, max: 1.7, fall: 0.24, reach: 6.2, arc: 2.1, dmg: 42, push: 16, rest: 1.3, slow: 0.5, cd: 8, crescent: { speed: 19, reach: 20, wide: 2.4, dmg: 26 } },
-  devour: { reach: 3.2, time: 1.9, heal: 0.05, loss: 0.22 }, // over a fallen hero: they are gone for good, and she heals. loss: how much of it one hit undoes
+  // A person cannot aim like a computer can, so a witch played by one gets help. cone: how far off she may be looking · lunge, arc: extra reach and width
+  // follow: how fast a blow turns after its prey while it is raised, up to `let` seconds before it lands. life: that much more health
+  help: { cone: 3.2, lunge: 1.8, arc: 0.3, follow: 5, let: 0.12, life: 1.2 },
+  dive: { r: 3.6 }, // landing from a leap: only a gust, it hurts nobody
+  // Right hand, left hand, then both. rest: a short breath after the third · forget: a pause this long starts again
+  claw: { reach: 4.5, arc: 1.05, dmg: 18, windup: 0.4, cd: 0.85, rest: 1.35, forget: 2.6, push: 5, lunge: 3.4 },
+  // She rushes at her prey with the scythe raised, it flashes, and it falls. raise: seconds until the flash · fall: from the flash to the cut · leap: how far she rushes
+  // crescent: in her second form the cut flies on along the ground. wide: half its width
+  scythe: { cd: 7, dmg: 25, raise: 0.5, fall: 0.26, leap: 10, near: 16, reach: 6.2, arc: 2.1, push: 14, rest: 0.6, slow: 0.5, crescent: { speed: 19, reach: 20, wide: 2.4 } },
   // At nothing she only falls to her knees. Somebody must finish her, or she gets up again with `rise` of her health
   // finish: seconds of holding · hit: what a blow from close by is worth, in those seconds · mash: seconds each press of her attack button saves her, `most` together
   knees: { time: 8, reach: 3.8, finish: 1.4, hit: 0.3, rise: 0.2, mash: 0.12, most: 3 },
-  rage: { below: 0.5, scream: 2.4, push: 16, speed: 1.08, quick: 1.25 }, // her second form, at half her health: faster, with new moves, and her powers come back sooner
+  rage: { below: 0.5, scream: 2.4, push: 16, speed: 1.08, quick: 1.15 }, // her second form, at half her health: faster, and her scythe's cut flies on
   storm: { from: 24, rage: 21, speed: 1.6, close: 0.7, dmg: 8 }, // the wall of the arena. close: how fast it closes in at the end. dmg: health a second inside it
-  bolts: { every: 1.9, reach: 19, r: 2.6, dmg: 18, windup: 1.15 }, // lightning, once she rages
+  bolts: { every: 1.9, reach: 19, r: 2.6, dmg: 15, windup: 1.15 }, // lightning, once she rages
   last: { speed: 1.08, quick: 1.7 }, // the last hero standing runs faster, and their special comes back faster
   // What the heroes have for this fight only. body: how close to her they can stand.  roll: seconds, metres a second, the seconds nothing can hurt them, how many in a row, seconds until one comes back
   // perfect: a blow this soon after the roll began was dodged perfectly, and for `edge` seconds the next hit does `dmg` times the harm and `poise` times to her poise

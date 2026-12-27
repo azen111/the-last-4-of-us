@@ -82,7 +82,7 @@ export class Match {
     if (p.st === 'down' || p.st === 'safe' || p.faking || p.rise > 0 || this.hunt?.fell > 0 || (this.isWitch(p) && (this.hunt.stun > 0 || this.hunt.knees > 0))) return;
     if (p.ritual >= 0 && (m.mx || m.mz)) this.stopRitual(p);
     const step = { mx: m.mx, mz: m.mz, yaw: m.yaw, jump: !!(m.b & B.JUMP) };
-    if (this.isWitch(p)) { if (this.hunt.nova || p.act === 'devour') { step.mx = step.mz = 0; step.jump = false; } return this.fly(p, step); }
+    if (this.isWitch(p)) return this.fly(p, step);
     if (this.hunt && p.st === 'up') {
       const was = p.rt; duelBody(p, step, this.speedOf(p), this.world, WITCH.roll, this.hunt.w);
       if (was <= 0 && p.rt > 0) { p.safeT = WITCH.roll.safe; p.act = null; p.prog = 0; this.emit('roll', p.i, r2(Math.atan2(-p.rx, -p.rz))); }
@@ -92,7 +92,7 @@ export class Match {
   }
   speedOf(p) {
     if (p.st === 'ghost') return 9;
-    if (this.isWitch(p)) return WITCH.speed * (this.hunt.rage ? WITCH.rage.speed : 1) * (this.hunt.reap ? WITCH.reap.slow : 1);
+    if (this.isWitch(p)) return WITCH.speed * (this.hunt.rage ? WITCH.rage.speed : 1) * (this.hunt.scythe ? WITCH.scythe.slow : 1);
     if (p.root > 0) return 0;
     return p.h.speed * (p.carry ? tune.carry_slow : 1) * (p.shield > 0 ? 0.6 : 1) * (p.fear > 0 ? WITCH.fear.speed : 1) * (p.act === 'drink' ? WITCH.flask.slow : 1) * (this.hunt?.last === p ? WITCH.last.speed : 1);
   }
@@ -203,9 +203,9 @@ export class Match {
   // The one thing E would do here, so the button's label and the action never disagree.
   context(p) {
     if (p.st !== 'up' || p.faking || p.ritual >= 0 || p.rise > 0) return null;
-    if (this.isWitch(p)) { const q = !this.hunt.stun && !this.hunt.knees && this.prey(p); return q ? { k: 'devour', o: q } : null; }
+    if (this.isWitch(p)) return null;
     if (this.hunt?.knees > 0 && dist(p, this.hunt.w) < WITCH.knees.reach) return { k: 'finish', time: WITCH.knees.finish, key: 'k' };
-    for (const q of this.players) if (q !== p && this.shownSt(q) === 'down' && dist(p, q) < 2.8) return { k: 'revive', o: q, time: this.hunt ? tune.hunt_revive : tune.revive_time, key: 'r' + q.i };
+    for (const q of this.players) if (q !== p && this.shownSt(q) === 'down' && dist(p, q) < 2.8) return { k: 'revive', o: q, time: tune.revive_time, key: 'r' + q.i };
     if (this.hunt) return p.flask > 0 && !(this.hunt.fell > 0) && p.hp < p.max * 0.85 ? { k: 'drink', time: WITCH.flask.time, key: 'f' + p.flask } : null;
     if (this.isTraitor(p)) for (const c of this.crystals) if (!c.got && dist(p, c) < 2.8) return { k: 'crystal', o: c, time: tune.crystal_time, key: 'c' + c.x };
     for (const o of this.traces) if (o.t >= 0 && o.by !== p.i && dist(p, o) < 2.8) return { k: 'trace', o, time: tune.trace_time, key: 't' + o.id };
@@ -448,8 +448,9 @@ export class Match {
     }
     p.hp -= dmg;
     if (p.act !== 'revive') p.prog = 0;
-    if (p.hp <= 0) {
-      p.hp = 0; p.st = 'down'; p.bleed = tune.bleed_time * this.lv.bleed; p.rev = 0; p.stat.down++; if (this.hunt) this.hunt.w.stat.kills++; // hers
+    if (p.hp <= 0 && this.hunt) this.perish(p);
+    else if (p.hp <= 0) {
+      p.hp = 0; p.st = 'down'; p.bleed = tune.bleed_time * this.lv.bleed; p.rev = 0; p.stat.down++;
       if (p.cast > 0 && p.cls === 'brute') this.letGo(p); p.shield = p.cast = p.hide = 0;
       this.losesRune(p);
       this.emit('down', p.i);
@@ -656,7 +657,7 @@ export class Match {
   // ---- The traitor ------------------------------------------------------------------------------------
   power(i, name) {
     const p = this.players[i];
-    if (this.phase === 'hunt') return this.isWitch(p) && this.witchPower(p, name);
+    if (this.phase === 'hunt') return false; // the witch only has her attack and her special
     if (this.phase !== 'play' || !this.isTraitor(p) || p.st !== 'up') return false;
     if (name === 'fake') {
       if (p.faking) { this.riseFake(p, 0.25); return true; }
@@ -792,7 +793,7 @@ export class Match {
     if (this.hunt && !this.isWitch(p)) { me.roll = { rt: p.rt || 0, rx: p.rx || 0, rz: p.rz || 0, puff: p.puff ?? 0, jh: p.jh || 0 }; me.flask = p.flask || 0; me.edge = p.edge > 0 ? 1 : 0; }
     if (p.task && !this.hunt) me.task = { k: p.task.k, o: p.task.o, v: Math.floor(p.task.v), need: p.task.need, done: p.task.done ? 1 : 0 };
     if (this.phase === 'offer') me.said = p.st === 'ghost' ? 2 : this.offer.said[i] ?? -1;
-    if (this.isWitch(p)) { me.cdMax = WITCH.hex.cd; me.fly = { fx: p.fx, fz: p.fz, run: p.run, dash: p.dash, dx: p.dx, dz: p.dz, soar: p.soar }; me.hunt = { cd: Object.fromEntries(Object.entries({ ...p.cd, soar: p.soar }).map(([k, x]) => [k, Math.ceil(x)])), stun: this.hunt.stun > 0 || this.hunt.knees > 0 ? 1 : 0, busy: this.hunt.nova || p.act === 'devour' ? 1 : 0, reap: this.hunt.reap ? 1 : 0 }; }
+    if (this.isWitch(p)) { me.cdMax = WITCH.scythe.cd; me.fly = { fx: p.fx, fz: p.fz, run: p.run, dash: p.dash, dx: p.dx, dz: p.dz, soar: p.soar }; me.hunt = { stun: this.hunt.stun > 0 || this.hunt.knees > 0 ? 1 : 0 }; }
     else if (this.isTraitor(p)) {
       me.evil = {
         cr: this.crystals.map((o) => [r2(o.x), r2(o.z), o.got ? 1 : 0]), n: p.crystals, need: tune.crystals,
