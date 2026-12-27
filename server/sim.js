@@ -1,7 +1,7 @@
 // One match. Pure rules on a fixed 30 Hz step: no network, no timers, no clock. index.js runs it
 // for real players; the tests run it as fast as the computer can.
 import { HEROES, ENEMIES, LEVELS, WITCH, tune } from '../config.js';
-import { STEP, WALK_R, buildWorld, stepBody, collide, blocked, height } from '../shared/world.js';
+import { STEP, WALK_R, buildWorld, stepBody, duelBody, sealed, collide, blocked, height } from '../shared/world.js';
 import { botThink, botVote, botHunt } from './bots.js';
 import { Secrets } from './secrets.js';
 import { Hunt } from './hunt.js';
@@ -79,17 +79,22 @@ export class Match {
     if ((this.phase !== 'play' && this.phase !== 'hunt') || p.budget < 1) return; // budget stops a sped-up browser
     p.budget -= 1;
     p.yaw = m.yaw;
-    if (p.st === 'down' || p.st === 'safe' || p.faking || p.rise > 0 || (this.isWitch(p) && this.hunt.stun > 0)) return;
+    if (p.st === 'down' || p.st === 'safe' || p.faking || p.rise > 0 || this.hunt?.fell > 0 || (this.isWitch(p) && this.hunt.stun > 0)) return;
     if (p.ritual >= 0 && (m.mx || m.mz)) this.stopRitual(p);
     const step = { mx: m.mx, mz: m.mz, yaw: m.yaw, jump: !!(m.b & B.JUMP) };
-    if (this.isWitch(p)) return this.fly(p, step);
+    if (this.isWitch(p)) { if (this.hunt.nova) { step.mx = step.mz = 0; step.jump = false; } return this.fly(p, step); }
+    if (this.hunt && p.st === 'up') {
+      const was = p.rt; duelBody(p, step, this.speedOf(p), this.world, WITCH.roll); sealed(p);
+      if (was <= 0 && p.rt > 0) { p.safeT = WITCH.roll.safe; p.act = null; p.prog = 0; this.emit('roll', p.i, r2(Math.atan2(-p.rx, -p.rz))); }
+      return;
+    }
     stepBody(p, step, this.speedOf(p), this.world, p.st === 'ghost');
   }
   speedOf(p) {
     if (p.st === 'ghost') return 9;
-    if (this.isWitch(p)) return this.hunt.speed * (this.hunt.open ? WITCH.rage.speed : 1);
+    if (this.isWitch(p)) return WITCH.speed * (this.hunt.rage ? WITCH.rage.speed : 1);
     if (p.root > 0) return 0;
-    return p.h.speed * (p.carry ? tune.carry_slow : 1) * (p.shield > 0 ? 0.6 : 1) * (p.fear > 0 ? WITCH.fear.speed : 1) * (this.hunt?.last === p ? WITCH.last.speed : 1);
+    return p.h.speed * (p.carry ? tune.carry_slow : 1) * (p.shield > 0 ? 0.6 : 1) * (p.fear > 0 ? WITCH.fear.speed : 1) * (p.act === 'drink' ? WITCH.flask.slow : 1) * (this.hunt?.last === p ? WITCH.last.speed : 1);
   }
 
   // ---- The step ------------------------------------------------------------------------------
@@ -172,7 +177,7 @@ export class Match {
       return;
     }
     if (p.st !== 'up') { p.act = null; return; }
-    if (this.t - p.hurtAt > tune.regen_delay) {
+    if (!this.hunt && this.t - p.hurtAt > tune.regen_delay) { // in the duel only a flask or a healer helps
       const heal = tune.regen_rate * this.lv.regen * dt;
       p.hp = Math.min(p.max, p.hp + heal);
       p.fake = Math.min(p.max, p.fake + heal);
@@ -185,6 +190,7 @@ export class Match {
     }
     if (p.rise > 0) { p.act = null; return; }
     if (p.cast > 0 && (p.cast -= dt) <= 0) { p.cast = 0; this.special(p); }
+    if (p.rt > 0) return; // rolling
     const b = p.inp.b;
     if (b & B.INTERACT) { if (!p.letGo) this.interact(p); } else { p.act = null; p.prog = 0; p.actKey = ''; p.letGo = false; }
     if (p.act) return;
@@ -198,7 +204,7 @@ export class Match {
   context(p) {
     if (p.st !== 'up' || p.faking || p.ritual >= 0 || p.rise > 0) return null;
     for (const q of this.players) if (q !== p && this.shownSt(q) === 'down' && dist(p, q) < 2.8) return { k: 'revive', o: q, time: this.hunt ? tune.hunt_revive : tune.revive_time, key: 'r' + q.i };
-    if (this.hunt) return null;
+    if (this.hunt) return p.flask > 0 && !(this.hunt.fell > 0) && p.hp < p.max * 0.85 ? { k: 'drink', time: WITCH.flask.time, key: 'f' + p.flask } : null;
     if (this.isTraitor(p)) for (const c of this.crystals) if (!c.got && dist(p, c) < 2.8) return { k: 'crystal', o: c, time: tune.crystal_time, key: 'c' + c.x };
     for (const o of this.traces) if (o.t >= 0 && o.by !== p.i && dist(p, o) < 2.8) return { k: 'trace', o, time: tune.trace_time, key: 't' + o.id };
     if (Math.hypot(p.x, p.z) < 7.5) {
@@ -233,6 +239,7 @@ export class Match {
     p.prog += STEP / c.time;
     if (p.prog < 1) return;
     p.prog = 0; p.actKey = '';
+    if (c.k === 'drink') { p.flask--; p.hp = Math.min(p.max, p.hp + p.max * WITCH.flask.heal); p.letGo = true; p.act = null; this.emit('drink', p.i, p.flask); }
     if (c.k === 'crystal') { c.o.got = true; p.crystals++; this.mark(c.o); this.tell(p.i, 'crystal', p.crystals); }
     if (c.k === 'trace') this.readTrace(p, c.o);
     if (c.k === 'leave' || c.k === 'kneel' || c.k === 'scratch') this.errandUse(p, c.k);
@@ -411,7 +418,7 @@ export class Match {
   hitEnemy(p, e, dmg, push) {
     if (e.hp <= 0 || !this.enemies.includes(e)) return;
     e.hp -= dmg;
-    if (e.k === 'boss') { this.emit('hit', e.id, Math.round(dmg)); if (e.hp <= 0) this.bossFalls(p, e); return; } // far too heavy to push or stop
+    if (e.k === 'boss') { this.emit('hit', e.id, Math.round(dmg), p.i); if (e.hp <= 0) this.bossFalls(p, e); return; } // far too heavy to push or stop
     const d = dist(p, e) || 1;
     e.kx += ((e.x - p.x) / d) * push; e.kz += ((e.z - p.z) / d) * push;
     e.wind = 0; e.stun = Math.max(e.stun, 0.18);
@@ -419,29 +426,32 @@ export class Match {
     if (e.hp <= 0) {
       this.enemies.splice(this.enemies.indexOf(e), 1);
       p.stat.kills++;
-      this.emit('die', e.id, r2(e.x), r2(e.z), e.k);
-    } else this.emit('hit', e.id, Math.round(dmg));
+      this.emit('die', e.id, r2(e.x), r2(e.z), e.k, p.i);
+    } else this.emit('hit', e.id, Math.round(dmg), p.i);
   }
-  hurt(p, dmg, from) {
-    if (this.shownSt(p) !== 'up' || p.rise > 0) return;
+  hurt(p, dmg, from, always) { // true when it did hurt them. always: no roll helps against it
+    if (this.shownSt(p) !== 'up' || p.rise > 0) return false;
+    if (p.safeT > 0 && !always) { this.emit('dodge', p.i); return false; }
     for (const k of this.players) {
       if (k.shield <= 0 || k.st !== 'up' || dist(k, p) > k.h.special.cover) continue;
-      if (Math.abs(angDiff(yawTo(k, from), k.yaw)) < 1.5) { this.emit('block', k.i); return; }
+      if (Math.abs(angDiff(yawTo(k, from), k.yaw)) < 1.5) { this.emit('block', k.i); return false; }
     }
     p.hurtAt = this.t;
-    this.emit('hurt', p.i);
+    this.emit('hurt', p.i, r2(from.x), r2(from.z));
     if (this.isTraitor(p)) {
       // Immune, but it must look real: the shown bar drops like anyone's and stops just above empty.
       p.fake = Math.max(p.max * (0.07 + this.rand() * 0.06), p.fake - dmg);
-      return;
+      return true;
     }
     p.hp -= dmg;
     if (p.act !== 'revive') p.prog = 0;
     if (p.hp <= 0) {
-      p.hp = 0; p.st = 'down'; p.bleed = tune.bleed_time * this.lv.bleed; p.rev = 0; p.stat.down++; if (p.cast > 0 && p.cls === 'brute') this.letGo(p); p.shield = p.cast = p.hide = 0;
+      p.hp = 0; p.st = 'down'; p.bleed = tune.bleed_time * this.lv.bleed; p.rev = 0; p.stat.down++; if (this.hunt) this.hunt.w.stat.kills++; // hers
+      if (p.cast > 0 && p.cls === 'brute') this.letGo(p); p.shield = p.cast = p.hide = 0;
       this.losesRune(p);
       this.emit('down', p.i);
     }
+    return true;
   }
   losesRune(p) { if (p.carry) { p.carry = false; this.drop(p.x, p.z); this.emit('dropped', p.i); } }
 
@@ -533,8 +543,7 @@ export class Match {
     for (const p of this.players) {
       const d = dist(p, { x, z });
       if (d > r || this.shownSt(p) !== 'up' || this.isWitch(p)) continue;
-      this.hurt(p, dmg * this.lv.dmg, { x, z });
-      if (p.shield <= 0 && p.rise <= 0) { p.kx = ((p.x - x) / (d || 1)) * ENEMIES.boss.push; p.kz = ((p.z - z) / (d || 1)) * ENEMIES.boss.push; }
+      if (this.hurt(p, dmg * this.lv.dmg, { x, z })) { p.kx = ((p.x - x) / (d || 1)) * ENEMIES.boss.push; p.kz = ((p.z - z) / (d || 1)) * ENEMIES.boss.push; }
     }
     if (gate && this.runes > 0) {
       this.repair = Math.max(0, this.repair - tune.boss_gnaw * this.lv.dmg);
@@ -735,13 +744,14 @@ export class Match {
     const nobody = this.votes.filter((x) => x === -1).length, top = Math.max(...n);
     const out = top > 0 && top > nobody && n.filter((c) => c === top).length === 1 ? n.indexOf(top) : -1;
     this.left = out;
-    this.startChange(out === this.traitor ? 'caught' : out < 0 ? 'nobody' : 'innocent');
+    if (out === this.traitor) { this.verdict = 'caught'; this.finish('heroes', 'caught'); return; } // thrown out in time: the others walk through a safe portal
+    this.startChange(out < 0 ? 'nobody' : 'innocent');
   }
   finish(winner, reason) {
     if (this.phase === 'end') return;
     this.phase = 'end';
     this.result = {
-      winner, reason, verdict: this.verdict || '', safe: this.players.filter((p) => p.st === 'safe').map((p) => p.i),
+      winner, reason, verdict: this.verdict || '', safe: winner !== 'heroes' ? [] : this.saved || this.players.filter((p) => p.i !== this.traitor).map((p) => p.i),
       said: this.offer?.said || [null, null, null, null], errands: this.players.map((p) => p.tasks.map((t) => [t.k, t.o, t.done ? 1 : 0])), traitor: this.traitor, left: this.left ?? -1, votes: this.votes, time: Math.round(this.t),
       stats: this.players.map((p) => ({ ...p.stat, mend: Math.round(p.stat.mend), alone: Math.round(p.stat.alone) })),
     };
@@ -754,27 +764,32 @@ export class Match {
     return {
       t: r2(this.clock), ph: this.phase, left: r2(Math.max(0, ({ vote: this.voteEnds, rally: this.rallyEnds, change: this.changeEnds, hunt: this.huntEnds }[this.phase] ?? tune.match_len) - this.t)),
       runes: this.runes, woken: this.woken, rep: r2(this.repair), dark: this.dark ? 1 : 0, turned: this.traitor >= 0 ? 1 : 0,
-      P: this.players.map((p) => [r2(p.x), r2(p.y), r2(p.z), r2(p.yaw), this.shownHp(p), this.shownSt(p), p.carry ? 1 : 0, HUSH[p.act] || p.act || '', p.shield > 0 ? 1 : 0, p.light > 0 ? 1 : 0, this.shownSt(p) === 'down' ? Math.ceil(p.bleed) : 0, p.ritual >= 0 ? r2(p.ritual / tune.ritual_time) : 0, p.hide > 0 ? 1 : 0]),
+      P: this.players.map((p) => [r2(p.x), r2(p.y), r2(p.z), r2(p.yaw), this.shownHp(p), this.shownSt(p), p.carry ? 1 : 0, HUSH[p.act] || p.act || '', p.shield > 0 ? 1 : 0, p.light > 0 ? 1 : 0, this.shownSt(p) === 'down' ? Math.ceil(p.bleed) : 0, p.ritual >= 0 ? r2(p.ritual / tune.ritual_time) : 0, p.hide > 0 ? 1 : 0, p.stat.kills]),
       E: this.enemies.map((e) => [e.id, e.k[0], r2(e.x), r2(e.z), r2(e.yaw), r2(e.hp / (e.max || ENEMIES[e.k].hp))]),
       S: this.shrines.map((s) => (s.open ? -1 : r2(Math.min(1, s.prog / tune.search_time)))),
       L: this.loose.map((l) => [l.id, r2(l.x), r2(l.z)]),
       T: this.traces.filter((o) => o.t >= 0).map((o) => [o.id, r2(o.x), r2(o.z)]), C: this.cleared,
       ...(this.phase === 'vote' ? { F: this.players.map((p) => [Math.round(p.stat.mend), p.stat.runes, p.stat.revives, Math.round(p.stat.alone)]) } : {}),
       ...(this.phase === 'offer' ? { O: r2(Math.max(0, this.offer.ends - this.clock)) } : {}),
-      ...(this.hunt ? { W: { i: this.traitor, poise: r2(this.hunt.poise / this.hunt.full), stun: this.hunt.stun > 0 ? 1 : 0, open: this.hunt.open ? 1 : 0, opens: r2(Math.max(0, this.huntEnds - this.t - tune.hunt_open)), storm: r2(this.hunt.storm), shut: r2(this.hunt.shut), slip: this.players.map((p) => r2(Math.min(1, (p.slip || 0) / WITCH.hold))), last: this.hunt.last ? this.hunt.last.i : -1, need: this.hunt.need, safe: this.players.filter((p) => p.st === 'safe').length, run: this.runners.length, lost: this.left } } : {}),
+      ...(this.hunt ? { W: this.huntView() } : {}),
       V: this.votes.map((x) => (x === null ? 0 : 1)),
     };
+  }
+  huntView() {
+    const h = this.hunt;
+    return { i: this.traitor, hp: r2(Math.max(0, h.hp / h.max)), poise: r2(Math.max(0, h.poise) / h.full), stun: h.stun > 0 ? 1 : 0, crit: h.crit ? 1 : 0, rage: h.rage ? 1 : 0, open: h.open ? 1 : 0, storm: r2(h.storm), last: h.last ? h.last.i : -1, run: this.runners.length, lost: this.left };
   }
   selfView(i) {
     const p = this.players[i], c = this.phase === 'play' || (this.hunt && !this.isWitch(p)) ? this.context(p) : null;
     const me = {
       seq: p.seq, x: p.x, y: p.y, z: p.z, vy: p.vy, kx: p.kx, kz: p.kz, g: p.ground ? 1 : 0, sp: this.speedOf(p),
-      still: this.shownSt(p) === 'down' || p.st === 'safe' || p.rise > 0 || (this.isWitch(p) && this.hunt.stun > 0) ? 1 : 0, max: p.max, atk: r2(Math.max(0, p.atkCd)), cd: r2(Math.max(0, p.spCd)),
+      still: this.shownSt(p) === 'down' || p.st === 'safe' || p.rise > 0 || this.hunt?.fell > 0 || (this.isWitch(p) && this.hunt.stun > 0) ? 1 : 0, max: p.max, atk: r2(Math.max(0, p.atkCd)), cd: r2(Math.max(0, p.spCd)),
       hint: c ? c.k : '', act: p.act || '', prog: r2(p.act === 'search' || p.act === 'revive' || p.act ? p.prog : 0),
     };
+    if (this.hunt && !this.isWitch(p)) { me.roll = { rt: p.rt || 0, rx: p.rx || 0, rz: p.rz || 0, puff: p.puff ?? 0, jh: p.jh || 0 }; me.flask = p.flask || 0; }
     if (p.task && !this.hunt) me.task = { k: p.task.k, o: p.task.o, v: Math.floor(p.task.v), need: p.task.need, done: p.task.done ? 1 : 0 };
     if (this.phase === 'offer') me.said = p.st === 'ghost' ? 2 : this.offer.said[i] ?? -1;
-    if (this.isWitch(p)) { me.cdMax = WITCH.hex.cd; me.fly = { fx: p.fx, fz: p.fz, run: p.run, dash: p.dash, dx: p.dx, dz: p.dz, soar: p.soar }; me.hunt = { cd: Object.fromEntries(Object.entries({ ...p.cd, soar: p.soar }).map(([k, x]) => [k, Math.ceil(x)])), stun: this.hunt.stun > 0 ? 1 : 0 }; }
+    if (this.isWitch(p)) { me.cdMax = WITCH.hex.cd; me.fly = { fx: p.fx, fz: p.fz, run: p.run, dash: p.dash, dx: p.dx, dz: p.dz, soar: p.soar }; me.hunt = { cd: Object.fromEntries(Object.entries({ ...p.cd, soar: p.soar }).map(([k, x]) => [k, Math.ceil(x)])), stun: this.hunt.stun > 0 ? 1 : 0, busy: this.hunt.nova ? 1 : 0 }; }
     else if (this.isTraitor(p)) {
       me.evil = {
         cr: this.crystals.map((o) => [r2(o.x), r2(o.z), o.got ? 1 : 0]), n: p.crystals, need: tune.crystals,

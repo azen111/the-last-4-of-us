@@ -35,6 +35,8 @@ const server = http.createServer((req, res) => {
   });
 });
 
+// A phone drops its connection while its owner is in a chat app sending the code, so a waiting room must outlast that.
+const SEAT_HELD = 120000, ROOM_HELD = 600000;
 const rooms = new Map();
 const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ'; // no I or O, which look like 1 and 0
 const BOT_NAMES = ['Bram', 'Isolde', 'Corvin', 'Wren', 'Oswin', 'Maeve', 'Torben', 'Lyra'];
@@ -165,7 +167,7 @@ wss.on('connection', (ws) => {
     if (i < 0) return;
     if (m.k === 'in' && g) {
       g.input(i, { seq: num(m.s, 0, 1e9), mx: num(m.x, -1, 1), mz: num(m.z, -1, 1), yaw: num(m.w, -1e4, 1e4), b: num(m.b, 0, 15) | 0 });
-    } else if (m.k === 'pow' && g) g.power(i, ['summon', 'dark', 'curse', 'fake', 'ritual', 'snare', 'shades', 'blink', 'seal'].includes(m.p) ? m.p : '');
+    } else if (m.k === 'pow' && g) g.power(i, ['summon', 'dark', 'curse', 'fake', 'ritual', 'snare', 'shades', 'blink', 'nova'].includes(m.p) ? m.p : '');
     else if (m.k === 'vote' && g) g.vote(i, m.t);
     else if (m.k === 'answer' && g) g.answer(i, m.v === 1);
     else if (m.k === 'pick' && !g) {
@@ -196,10 +198,10 @@ setInterval(() => {
   for (const ws of wss.clients) { if (!ws.alive) { ws.terminate(); continue; } ws.alive = false; ws.ping(); }
   const now = Date.now();
   for (const r of rooms.values()) {
-    if (!r.match) r.seats.forEach((s, i) => { if (s && !s.ws && now - s.goneAt > 30000) { r.seats[i] = null; r.lobby(); } });
+    if (!r.match) r.seats.forEach((s, i) => { if (s && !s.ws && now - s.goneAt > SEAT_HELD) { r.seats[i] = null; r.lobby(); } });
     if (r.seats.some((s) => s && s.ws)) r.emptySince = 0;
     else if (!r.emptySince) r.emptySince = now;
-    else if (now - r.emptySince > 90000) rooms.delete(r.code);
+    else if (now - r.emptySince > (r.match ? 90000 : ROOM_HELD)) rooms.delete(r.code);
   }
 }, 10000);
 

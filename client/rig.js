@@ -239,6 +239,9 @@ function aim(P, k, d) {
 }
 function apply(h, p, P, dt, time, s) {
   const b = h.body;
+  if (p.tuck) { // curled up for a roll
+    const k = p.tuck; for (const [n, v] of [['cx', -1.15], ['hx', -0.35], ['nx', -0.7], ['cy', 0], ['cz', 0], ['ax', -0.14], ['bX', 0.14], ['ay', 0.62], ['bY', 0.56], ['az', -0.42], ['bZ', -0.34], ['ap', 0], ['bp', 0], ['Lx', 0.7], ['Rx', 0.7], ['Lz', -0.2], ['Rz', 0.2], ['Le', 1.7], ['Re', 1.7], ['iL', 0], ['iR', 0], ['two', 0], ['up', 0]]) P[n] = lerp(P[n], v, k);
+  }
   b.rotation.set(P.bx, P.by, P.bz); b.position.set(0, P.up * h.size, 0);
   if (p.tumble !== undefined) { b.rotation.x = p.tumble; b.position.set(0, p.centre + (h.size - 1) * 0.35 - h.size * cos(p.tumble), -h.size * sin(p.tumble)); } // thrown through the air, turning about the middle
   h.hips.position.set(P.hs, HIP + P.hy, -P.hf); h.hips.rotation.set(P.hx, P.hw, P.hz);

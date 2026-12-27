@@ -1,6 +1,6 @@
 import '../config.js';
 import { HEROES, WITCH, LEVELS as HARD } from '../config.js';
-import { buildWorld, stepBody, flyBody, ward, STEP } from '../shared/world.js';
+import { buildWorld, stepBody, duelBody, flyBody, sealed, STEP } from '../shared/world.js';
 import { View } from './view.js';
 import { HERO_COLOR } from './models.js';
 import * as H from './hud.js';
@@ -76,7 +76,7 @@ function begin(m) {
 
 const live = (s) => s.ph === 'play' || s.ph === 'hunt'; // when a hero can move
 // ---- What the server says ---------------------------------------------------------------------------
-const walk = (b, i, s) => { if (s.W?.i === G.you && s.me.fly) { flyBody(b, i, s.me.sp, G.world, WITCH.fly); if (!s.W.open) ward(b); return; } stepBody(b, i, s.me.sp, G.world, s.P[G.you][5] === 'ghost'); };
+const walk = (b, i, s) => { if (s.W?.i === G.you && s.me.fly) { flyBody(b, s.me.hunt?.busy ? { mx: 0, mz: 0, yaw: i.yaw } : i, s.me.sp, G.world, WITCH.fly); if (!s.W.open) sealed(b); return; } if (s.me.roll && s.P[G.you][5] === 'up') { duelBody(b, i, s.me.sp, G.world, WITCH.roll); if (!s.W.open) sealed(b); return; } stepBody(b, i, s.me.sp, G.world, s.P[G.you][5] === 'ghost'); };
 function snapshot(s) {
   if (!G.on) return;
   const now = performance.now() / 1000, off = now - s.t;
@@ -85,7 +85,7 @@ function snapshot(s) {
   G.snaps.push(s); if (G.snaps.length > 30) G.snaps.shift();
   const first = !G.last; G.last = s;
   const me = s.me, old = G.body && { ...G.body };
-  const b = (G.body = { x: me.x, y: me.y, z: me.z, vy: me.vy, kx: me.kx, kz: me.kz, ground: !!me.g, ...me.fly });
+  const b = (G.body = { x: me.x, y: me.y, z: me.z, vy: me.vy, kx: me.kx, kz: me.kz, ground: !!me.g, ...me.fly, ...me.roll });
   G.pend = G.pend.filter((i) => i.seq > me.seq);
   if (live(s) && !me.still) for (const i of G.pend) walk(b, i, s); else G.pend = [];
   if (old) { G.err.x += old.x - b.x; G.err.y += old.y - b.y; G.err.z += old.z - b.z; if (Math.hypot(G.err.x, G.err.z) > 5) G.err = { x: 0, y: 0, z: 0 }; }
@@ -110,7 +110,7 @@ function openVote() {
 function finish(r) {
   if (G.over) return; G.over = true; if (document.pointerLockElement) document.exitPointerLock();
   $('vote').hidden = $('reveal').hidden = $('pause').hidden = true; G.result = r;
-  const roll = () => { if (G.over && G.on && G.result === r) film(r.winner === 'heroes' ? 'won' : 'lost', { traitor: r.traitor, left: r.left, reason: r.reason, safe: r.safe, at: r.reason === 'hunted' ? 2.8 : 0 }); };
+  const roll = () => { if (G.over && G.on && G.result === r) film(r.winner === 'heroes' ? 'won' : 'lost', { traitor: r.traitor, left: r.left, reason: r.reason, safe: r.safe, at: r.reason === 'hunted' || r.reason === 'toolate' ? 2.8 : 0 }); };
   if (r.reason === 'destroyed') { view.blast(0, 0, 14); view.burst(0, 5, 0, 0xb45cff, 80, 14, 0.5); G.shake = 1.2; A.play.blast(1); setTimeout(roll, 1500); } else setTimeout(roll, 250);
 }
 // ---- The short films -----------------------------------------------------------------------------------
@@ -140,8 +140,8 @@ function event(k, a, b, c, d, e, f, g) {
   if (k === 'atk') { view.attack(a, b, c); const h = HEROES[G.players[a].cls]; if (h.attack.type === 'melee') S.swing(nearHero(a)); }
   else if (k === 'shot') { view.shot(a, b, c, d, e, f, g); S[b === 'bolt' ? 'bolt' : b === 'pierce' ? 'pierce' : 'arrow'](near(c, d)); }
   else if (k === 'shotend') view.shotEnd(a, b, c);
-  else if (k === 'hit') { view.hit(a); const o = view.enemies.get(a); if (o) S.hit(near(o.root.position.x, o.root.position.z)); }
-  else if (k === 'die') { view.die(a, b, c, d); S.die(near(b, c)); }
+  else if (k === 'hit') { view.hit(a, c); const o = view.enemies.get(a); if (o) { const n = near(o.root.position.x, o.root.position.z); S.hit(n); S.gore(n); } }
+  else if (k === 'die') { view.die(a, b, c, d, e); S.die(near(b, c)); S.gore(near(b, c) * 1.4); }
   else if (k === 'fade') view.drop(a);
   else if (k === 'rise') view.rise(a, c, d);
   else if (k === 'swing') { const o = view.enemies.get(a); if (o) o.swing = 0.6; }
@@ -170,8 +170,8 @@ function event(k, a, b, c, d, e, f, g) {
   else if (k === 'spin') { view.spin(a); S.spin(nearHero(a)); }
   else if (k === 'shield') S.shield(nearHero(a));
   else if (k === 'block') { S.block(nearHero(a)); const h = view.heroes[a].root.position; view.burst(h.x, h.y + 1.5, h.z, 0x9fd0ff, 5, 4, 0.12); }
-  else if (k === 'hurt') { const h = view.heroes[a].root.position; view.burst(h.x, h.y + 1.4, h.z, 0xff5a4a, 6, 4, 0.13); if (a === G.you) { S.hurt(); G.shake = Math.max(G.shake, 0.18); G.red = 1; if (mobile) navigator.vibrate?.(35); } }
-  else if (k === 'down') { S.down(nearHero(a)); H.shout(a === G.you ? 'You are down!' : caps(a) + ' is down!', a === G.you ? 'Call for help' : 'Go and help', 'bad', { face: cls(a), secs: 2.4 }); }
+  else if (k === 'hurt') { view.bleed(a, b, c); S.gore(nearHero(a)); if (a === G.you) { S.hurt(); G.shake = Math.max(G.shake, 0.18); G.red = 1; G.body && H.splash(cam.yaw - Math.atan2(-(b - G.body.x), -(c - G.body.z))); if (mobile) navigator.vibrate?.(35); } }
+  else if (k === 'down') { S.down(nearHero(a)); const mine = G.last?.W?.i === G.you; H.shout(a === G.you ? 'You are down!' : caps(a) + ' is down!', mine ? 'Do not let anyone lift them' : a === G.you ? 'Call for help' : 'Go and help', mine ? 'evil' : 'bad', { face: cls(a), secs: 2.4 }); }
   else if (k === 'ghost') H.shout(a === G.you ? 'You died' : caps(a) + ' has died', a === G.you ? 'You are a ghost now, but you still get a vote' : 'They are a ghost now', 'bad', { icon: 'skull', secs: 3.6 });
   else if (k === 'revived') { S.pick(); view.revived(a, b); H.toast(who(b) + ' revived ' + (a === G.you ? 'you' : G.players[a].name) + '.', 'good'); }
   else if (k === 'found') { S.good(); H.shout('Rune stone found!', a === G.you ? 'Take it to the portal' : G.players[a].name + ' has it. Keep them safe', 'gold', { face: cls(a) }); }
@@ -181,7 +181,7 @@ function event(k, a, b, c, d, e, f, g) {
   else if (k === 'placed') { S.good(); H.shout('Rune ' + b + ' of 4', who(a) + ' set it. Mend the portal!', 'gold', { face: cls(a) }); view.ring(0, 0, 11, 0x74e0ff, 0.9); }
   else if (k === 'woke') { S.good(); H.toast('Rune stone ' + a + ' has woken in one of the shrines.', 'good', 5); }
   else if (k === 'gnaw') H.toast('The portal is under attack!', 'bad');
-  else if (k === 'dark') { S.dark(); H.shout('Lights out', 'Something put out the lanterns', 'evil', { icon: 'eye', secs: 2.4 }); }
+  else if (k === 'dark') { S.dark(); H.shout('Lights out', G.last?.me.evil ? 'They cannot see you on their map' : 'Your map cannot show your team', 'evil', { icon: 'eye', secs: 2.4 }); }
   else if (k === 'cursed') { S.dark(); H.shout('Rune cursed!', 'It went back to a shrine', 'evil', { icon: 'rune', secs: 3.2 }); }
   else if (k === 'ritual') { S.ritual(); H.shout('Portal under attack!', 'Someone is breaking it. Get there and hit them!', 'bad', { icon: 'gate', secs: 4 }); }
   else if (k === 'ritualstop') { if (a >= 0) { S.good(); H.shout('Portal saved!', who(a) + ' stopped it. It is safe, for now', 'good', { face: cls(a) }); } }
@@ -194,23 +194,26 @@ function event(k, a, b, c, d, e, f, g) {
   else if (k === 'kept') { S.good(); H.shout('Mission done!', 'Your special comes back faster now', 'good', { icon: 'tickm' }); }
   else if (k === 'dud') { S.empty(); H.toast(who(a) + ' read a trace, but it was only scratched there. Somebody is playing tricks.', 'evil', 6); }
   else if (k === 'doom') { G.doom = [a, b, c]; $('vote').hidden = true; }
-  else if (k === 'hunt') { S.witch(); S.chase(); const i = a === G.you; G.need = b; const left = !i && G.doom?.[1] === G.you && G.doom[0] !== G.you; H.shout(i ? 'You are the witch' : left ? 'You were left behind' : 'Stay alive!', i ? 'Do not let ' + (b > 1 ? b + ' heroes' : 'one hero') + ' reach the portal' : left ? 'You are a ghost now. Watch, and hope' : 'When the portal opens, ' + (b > 1 ? b + ' of you' : 'one of you') + ' must get through', i ? 'evil' : 'bad', { icon: i ? 'claw' : 'skull', secs: 4.5 }); }
+  else if (k === 'hunt') { S.witch(); S.chase(); const i = a === G.you; const left = !i && G.doom?.[1] === G.you && G.doom[0] !== G.you; H.shout(i ? 'You are the witch' : left ? 'You were left behind' : 'Defeat the witch!', i ? 'Kill all ' + b + ' of them before the time runs out' : left ? 'You are a ghost now. Watch, and hope' : 'She sealed the portal. Only her death opens it', i ? 'evil' : 'bad', { icon: i ? 'claw' : 'skull', secs: 4.5 }); if (!i && !left) H.toast(mobile ? 'The jump button is now a dodge roll. Hold the hand to drink and heal.' : 'Space is now a dodge roll. Hold E to drink and heal.', 'good', 9); }
   else if (k === 'claw') { view.claw(a, b, c, d); setTimeout(() => S.rend(nearHero(a)), c * 800); }
   else if (k === 'soar') { view.soar(a); S.soar(nearHero(a)); }
   else if (k === 'dive') { view.dive(a, b, c); const n = near(a, b); S.crash(n); G.shake = Math.max(G.shake, n * 0.45); }
   else if (k === 'scream') { view.scream(a); S.scream(0.4 + nearHero(a) * 0.6); G.shake = Math.max(G.shake, 0.2 + nearHero(a) * 0.4); }
   else if (k === 'hex') { view.hex(a, b, c, d, e); S.curse(near(b, c), e); }
-  else if (k === 'snare') { const hit = (G.last?.P || []).map((p, i) => i).filter((i) => i !== G.last.W?.i && G.last.P[i][5] === 'up' && !G.last.P[i][8] && Math.hypot(G.last.P[i][0] - a, G.last.P[i][2] - b) < c); view.snare(a, b, c, d, hit); S.snare(near(a, b)); if (hit.includes(G.you)) G.shake = 0.3; }
+  else if (k === 'trap') { view.mark(a, b, c, d); S.curse(near(a, b), d); }
+  else if (k === 'snare') { view.snare(a, b, c, d, e); S.snare(near(a, b)); if (e.includes(G.you)) G.shake = 0.3; }
+  else if (k === 'nova') { view.nova(a, b, c); S.curse(1, c); S.charge(nearHero(a), c); setTimeout(() => S.blast(nearHero(a)), c * 1000); once('nova', a === G.you ? 'Everyone near you is about to be hit!' : 'She gathers the dark! Get away, or roll as it bursts.'); }
+  else if (k === 'roll') { if (a !== G.you) { view.roll(a, b); S.roll(nearHero(a)); } }
+  else if (k === 'dodge') { view.dodged(a); S.swing(nearHero(a)); }
+  else if (k === 'drink') { view.drank(a); S.heal(nearHero(a)); if (a === G.you) H.toast(b ? 'Healed. ' + b + ' flask left.' : 'Healed. That was your last flask.', b ? 'good' : 'bad'); }
+  else if (k === 'fury') { view.scream(a); S.scream(1); S.roar(0.8); G.shake = 0.8; H.shout(a === G.you ? 'Your fury wakes' : 'She is furious!', a === G.you ? 'You are faster, and lightning falls on them' : 'Half her life is gone. Watch the lightning', a === G.you ? 'evil' : 'bad', { icon: 'claw', secs: 3 }); }
+  else if (k === 'witchdead') { view.witchDies(a); S.scream(1); S.gate(); S.good(); G.shake = 0.9; H.shout(a === G.you ? 'You have fallen' : 'Witch defeated!', a === G.you ? who(b) + ' struck the last blow' : 'The portal is open', a === G.you ? 'bad' : 'gold', { face: cls(b), secs: 3.4 }); }
   else if (k === 'blink') { view.blink(a, b, c); S.blink(nearHero(a)); }
-  else if (k === 'whit') { const o = view.hag; if (o) { const p = o.root.position; view.burst(p.x, p.y + 2.4, p.z, 0xffffff, 4, 4, 0.1); S.hit(near(p.x, p.z)); } }
-  else if (k === 'stagger') { const w = G.last?.W?.i; if (w >= 0) view.stagger(w); S.good(); H.shout(w === G.you ? 'Staggered!' : 'Witch staggered!', w === G.you ? who(a) + ' stopped you' : who(a) + ' did it. Go!', w === G.you ? 'bad' : 'good', { face: cls(a), secs: 2 }); }
+  else if (k === 'whit') { const o = view.hag; if (o) { const p = o.root.position, n = near(p.x, p.z); view.gash(G.last.W.i, b, c); S.hit(n); S.gore(n * (c ? 1.6 : 1)); } }
+  else if (k === 'stagger') { const w = G.last?.W?.i; if (w >= 0) view.stagger(w); S.good(); H.shout(w === G.you ? 'Staggered!' : 'Witch staggered!', w === G.you ? who(a) + ' broke your guard' : 'Hit her now! Every blow counts more', w === G.you ? 'bad' : 'good', { face: cls(a), secs: 2 }); }
   else if (k === 'gloat') { if (view.hag) view.hag.laughT = b; S.laugh(); }
-  else if (k === 'gateopen') { S.gate(); G.shake = 0.4; view.pillar(0, 0, 5, 40, 0x9ff0ff, 1.6); H.shout('The portal is open', G.last?.W?.i === G.you ? 'Its light cannot hold you back. Stop them!' : 'Get in its light and hold on!', '', { icon: 'gate', secs: 3.6 }); }
   else if (k === 'bolt') { view.lightning(a, b, c, d); setTimeout(() => S.strike(0.35 + near(a, b) * 0.65), d * 1000); }
-  else if (k === 'seal') { view.sealed(true); S.seal(); G.shake = 0.4; H.shout('Portal shut!', G.last?.W?.i === G.you ? 'Now finish them' : 'Hit her to break it open', G.last?.W?.i === G.you ? 'evil' : 'bad', { icon: 'gate' }); }
-  else if (k === 'unseal') { view.sealed(false); S.gate(); H.shout('Open again!', G.last?.W?.i === G.you ? 'Stop them!' : 'Run!', '', { icon: 'gate', secs: 1.8 }); }
   else if (k === 'last') { S.chase(); H.shout(a === G.you ? 'You are the last one' : caps(a) + ' is the last one', a === G.you ? 'RUN!' : G.last?.W?.i === G.you ? 'Finish it' : 'Everything depends on them', a === G.you ? 'bad' : 'evil', { face: cls(a), secs: 3.2 }); }
-  else if (k === 'through') { view.through(a); S.good(); H.shout(a === G.you ? 'You made it!' : caps(a) + ' got through!', '', G.last?.W?.i === G.you ? 'bad' : 'good', { face: cls(a) }); }
   else if (k === 'vote') S.bell();
   else if (k === 'voted') S.click();
   else if (k === 'say') H.chatLine({ i: a, name: G.players[a].name, text: b, color: HERO_COLOR[G.players[a].cls] });
@@ -234,7 +237,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'Enter') { e.preventDefault(); openChat(); }
   if (e.code === 'KeyM') $('map').classList.toggle('large');
   if (e.code === 'Escape') $('pause').hidden = false;
-  if (/^Digit[1-5]$/.test(e.code) && G.last?.me.hunt) power(['snare', 'shades', 'blink', 'seal', 'soar'][Number(e.code[5]) - 1]);
+  if (/^Digit[1-5]$/.test(e.code) && G.last?.me.hunt) power(['snare', 'shades', 'blink', 'nova', 'soar'][Number(e.code[5]) - 1]);
   if (/^Digit[1-5]$/.test(e.code) && G.last?.me.evil) power(['summon', 'dark', 'curse', 'fake', 'ritual'][Number(e.code[5]) - 1]);
 });
 addEventListener('keyup', (e) => { keys[e.code] = false; });
@@ -267,7 +270,7 @@ const look = (dx, dy, k = 0.0026) => { cam.yaw -= dx * k * sens; cam.pitch = Mat
   addEventListener('touchmove', (e) => { for (const t of e.changedTouches) { if (t.identifier === stick) move(t); if (t.identifier === eye) { look(t.clientX - ex, t.clientY - ey, 0.0058); ex = t.clientX; ey = t.clientY; } } if (G.on && !busy() && e.cancelable) e.preventDefault(); }, { passive: false });
   const up = (e) => { for (const t of e.changedTouches) { if (t.identifier === stick) { stick = null; pad.x = pad.z = 0; $('stick').classList.remove('on'); $('stick').firstChild.style.transform = $('stick').style.transform = ''; } if (t.identifier === eye) eye = null; } };
   addEventListener('touchend', (e) => { up(e); if (G.on) goFull(); }); addEventListener('touchcancel', up);
-  for (const [id, k, ic] of [['tatk', 'attack', null], ['tatk2', 'attack', null], ['tsp', 'special', null], ['tuse', 'use', 'hand'], ['tjump', 'jump', 'jump']]) {
+  for (const [id, k, ic] of [['tatk', 'attack', null], ['tatk2', 'attack', null], ['tsp', 'special', null], ['tuse', 'use', 'hand'], ['tjump', 'jump', null]]) {
     const b = $(id); if (ic) b.append(H.icon(ic));
     const set = (on) => (e) => { e.preventDefault(); pad[k] = on; b.classList.toggle('held', on); };
     b.addEventListener('pointerdown', set(true)); for (const n of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(n, set(false));
@@ -312,6 +315,7 @@ function loop(now) {
     G.pend.push(i); if (G.pend.length > 60) G.pend.shift();
     G.was = { ...G.body };
     if (!s.me.still) walk(G.body, i, s);
+    if (s.me.roll && G.body.rt > 0 && !(G.was.rt > 0)) { view.roll(G.you, Math.atan2(-G.body.rx, -G.body.rz)); A.play.roll(1); } // at once, without waiting for the server
   }
   const fade = Math.exp(-10 * dt); G.err.x *= fade; G.err.y *= fade; G.err.z *= fade;
 
@@ -345,6 +349,10 @@ function loop(now) {
 for (const c of H.CAST) { const i = H.face(c); i.style.setProperty('--c', HERO_COLOR[c]); $('cast').append(i); }
 $('name').value = saved('l4name', '');
 $('code').value = (query.get('room') || '').slice(0, 4).toUpperCase();
+if ($('code').value.length === 4) { // came through an invite link: joining is the big button, so nobody starts a room of their own by mistake
+  $('menu').classList.add('invited'); $('create').before($('joinform')); $('joinform').after($('or'));
+  $('join').textContent = 'Join your friend'; $('join').className = 'big'; $('create').className = 'ghostbtn'; $('or').firstChild.textContent = 'or start your own';
+}
 const go = (hello) => { A.wake(); $('err').textContent = ''; save('l4name', $('name').value.trim()); if (G.ws) { const w = G.ws; G.ws = null; w.close(); } connect(hello); };
 $('create').onclick = () => { goFull(); go({ k: 'create', name: name() }); };
 $('joinform').onsubmit = (e) => { e.preventDefault(); const c = $('code').value.trim().toUpperCase(); if (c.length !== 4) { $('err').textContent = 'A room code has 4 letters.'; return; } goFull(); go({ k: 'join', code: c, name: name(), token: store.getItem('tok' + c) }); };

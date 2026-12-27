@@ -21,12 +21,11 @@ globalThis.CONFIG = {
   secret2_at: v(430, 0, 900, 5),
   secret_quick: v(0.75, 0.3, 1, 0.05), // each one done: the special comes back this much sooner
 
-  // The Witch Hunt, after the vote. WITCH below has her attacks
+  // The Witch Hunt, when the vote let the traitor stay. WITCH below has her attacks
   change_len: v(7.5, 1, 15, 0.5), // the short scene where the traitor changes
-  hunt_len: v(60, 10, 180, 5),
-  hunt_open: v(25, 5, 120, 5), // seconds left when the portal opens
-  hunt_from: v(58, 20, 90, 2), // how far off the heroes are thrown, in metres
-  hunt_need: v(2, 1, 3, 1), // how many must get through; one is enough if an innocent was left behind
+  hunt_len: v(150, 10, 300, 5), // when it runs out, the portal dies for good
+  hunt_from: v(27, 14, 38, 1), // where the heroes start, in metres from the portal
+  hunt_bot: v(0.5, 0, 1, 0.05), // how often a bot hero rolls away from her claws in time
   hunt_revive: v(2, 0.5, 5, 0.5),
   rally_len: v(8, 1, 15, 0.5), // the heroes gather before the vote
 
@@ -109,29 +108,35 @@ export const SECRETS = {
   leave: { need: 1, text: 'Drop a rune stone in the wild' },
 };
 
-// The witch, played by the traitor. poise: damage that staggers her for `stagger` seconds, then nothing does for `immune` more.
-//   dazed: how long she stands still at the start · speed: metres a second. Both depend on how the vote went
+// The witch, played by the traitor, and the duel for the portal.
+//   life: her health, in seconds of the whole team fighting without a pause, against three heroes or two. A knob for how often she wins
+//   wrath: her blows against three heroes, or two, are this many times as hard. The other knob
+//   poise: seconds of the same that stagger her for `stagger` seconds (every hit then counts `crit` times), and nothing does for `immune` more
+//   mend: share of her poise that comes back each second · dazed: how long she stands still at the start · fall: her last seconds
 export const WITCH = {
-  poise: 125, alone: 0.45, known: 0.7, mend: 5, stagger: 3, immune: 4, // how much of it she has against only two heroes, and after a right vote
-  dazed: { caught: 6, other: 4.5 }, speed: { caught: 6.5, nobody: 6.9, innocent: 6.3 },
-  gloat: 2.6, // she stops to laugh over a fallen hero
-  fear: { len: 1.8, speed: 1.35 }, // whoever she claws runs faster for a moment
+  life: { three: 36, two: 25.5 }, wrath: { three: 1.23, two: 1 }, poise: 6, stagger: 2.6, crit: 1.6, immune: 9, mend: 0.04, dazed: 2.6, fall: 3.4,
+  speed: 6.9,
+  worth: { wizard: 1.05, knight: 0.88, warrior: 0.47, archer: 1.35, healer: 2, assassin: 0.37, brute: 0.72 }, // how much of its damage each hero gets to deal in this fight, so every team has the same odds
+  fear: { len: 0.8, speed: 1.2 }, // whoever she claws runs faster for a moment
   // Flying. gain: how quickly she picks up speed · brake: how quickly she stops · air: the same, off the ground
   // run: how much faster she gets by holding a straight line for `build` seconds; a sharp turn loses it
   // leap, up, down: the jump and how fast it falls · again: seconds between leaps · slip: she passes through things thinner than this
   fly: { gain: 6, brake: 3.4, air: 2.6, run: 0.14, build: 1.6, leap: 10.5, up: 16, down: 36, soar: 1.25, again: 6, slip: 0.79 },
-  dive: { r: 3.6, dmg: 22, push: 11 }, // landing from a leap
-  claw: { reach: 4.4, arc: 1.05, dmg: 40, windup: 0.35, cd: 1.8, push: 12, lunge: 3 }, // lunge: how far she throws herself at whoever is just out of reach
-  hex: { range: 28, r: 3.2, dmg: 34, windup: 0.95, cd: 5 },
-  snare: { radius: 11, len: 1.2, cd: 15 },
-  shades: { count: 2, cd: 18 },
-  blink: { len: 13, time: 0.3, cd: 7 },
-  seal: { len: 4, cd: 17 }, // shuts the open portal. Staggering her breaks it
-  rage: { speed: 1.08, quick: 1.35 }, // from the moment the portal opens: faster, and her powers come back sooner
-  hold: 1.8, // seconds a hero must stand in the portal's light. Her claws send them back to the start
-  storm: { from: 84, open: 42, end: 24, dmg: 7 }, // it closes in on the portal. dmg: health a second for heroes outside
-  bolts: { every: 1.5, reach: 24, r: 2.6, dmg: 13, windup: 1.15 }, // lightning round the open portal
-  last: { speed: 1.12, quick: 2 }, // the last hero standing runs faster, and their special comes back faster
+  dive: { r: 3.6, dmg: 26, push: 11 }, // landing from a leap
+  // Right hand, left hand, then both: the third is slower to come and hits `both` times as hard. rest: she must breathe after it. forget: a pause this long starts again
+  claw: { reach: 4.4, arc: 1.05, dmg: 27, both: 1.45, windup: 0.42, slow: 0.62, cd: 0.95, rest: 2.1, forget: 2.6, push: 9, lunge: 3.4 },
+  hex: { range: 28, r: 3.2, dmg: 30, windup: 0.95, cd: 5 },
+  snare: { radius: 8, len: 1.3, cd: 14, windup: 0.75 }, // roots whoever is still inside when it closes
+  shades: { count: 2, most: 4, cd: 22 },
+  blink: { len: 12, time: 0.3, cd: 6 },
+  nova: { r: 8.5, dmg: 46, windup: 1.35, cd: 16 }, // she gathers the dark round herself, and it bursts
+  rage: { below: 0.5, scream: 1.2, push: 14, speed: 1.08, quick: 1.25 }, // below half her health: faster, and her powers come back sooner
+  storm: { from: 40, rage: 32, last: 18, late: 30, speed: 1.6, dmg: 8 }, // the ring of the arena. late: for the last seconds it closes right in. dmg: health a second outside
+  bolts: { every: 1.7, reach: 26, r: 2.6, dmg: 18, windup: 1.15 }, // lightning, once she rages
+  last: { speed: 1.08, quick: 1.7 }, // the last hero standing runs faster, and their special comes back faster
+  // What the heroes have for this fight only.  roll: seconds, metres a second, the seconds nothing can hurt them, how many in a row, seconds until one comes back
+  roll: { len: 0.42, speed: 14, safe: 0.36, max: 3, back: 2.1 },
+  flask: { count: 2, heal: 0.55, time: 1.1, slow: 0.4 }, // heal: share of full health · slow: how fast they walk while drinking
 };
 
 // The host picks one in the room. Numbers multiply the values above, except where it says otherwise.

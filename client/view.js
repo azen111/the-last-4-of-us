@@ -1,7 +1,7 @@
 // PROTOTYPE - NOT FOR PRODUCTION
 // Draws the island and everyone on it from plain numbers. Knows nothing about the network.
 import * as THREE from 'three';
-import { height, WALK_R, PLAZA_R, WARD_R } from '../shared/world.js';
+import { height, WALK_R, PLAZA_R, SEAL_R } from '../shared/world.js';
 import { HEROES, WITCH } from '../config.js';
 import * as M from './models.js';
 import * as X from './surface.js';
@@ -12,7 +12,14 @@ import { Post } from './post.js';
 const { lerp, ease } = R;
 const clampTo = (v, m) => Math.max(-m, Math.min(m, v));
 const turn = (a, b, t) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * t;
-const NIGHT = 0x43506b, FOG = 0.0145, SKYLIGHT = 1.0, MOONLIGHT = 2.2, PRINTS = 200;
+const NIGHT = 0x43506b, FOG = 0.0145, SKYLIGHT = 1.0, MOONLIGHT = 2.2, PRINTS = 200, BITS = 420, STAINS = 90, WET = 7, DRY = 3; // stains stay for WET seconds, then fade over DRY
+// Heroes bleed red, zombies green, and everything of the dark purple. drops: in the air · mist: the puff at the wound · stain: on the snow
+const BLOOD = {
+  hero: { drops: [0xb00812, 0x8a0410, 0xc9141c], mist: 0xa00610, stain: 0x7d0209 },
+  zombie: { drops: [0x4fc21a, 0x2f8a0e, 0x86e83a], mist: 0x3f9a14, stain: 0x1f6a06 },
+  dark: { drops: [0x9a1cff, 0x5c0fc0, 0xc65cff], mist: 0x7a18d8, stain: 0x74087c },
+};
+const bloodOf = (k) => (k === 'z' || k === 'zombie' ? BLOOD.zombie : BLOOD.dark);
 // What each graphics level draws. A phone starts on mid.
 const LEVEL = {
   low: { simple: true, shadow: 0, reach: 0, lamps: 1, grass: 0, meadow: 0, ratio: 1.1, mist: 0, flakes: 350, glow: 0 },
@@ -38,6 +45,12 @@ function runeCircle() { // the ring of signs under a spell
   g.lineWidth = 3; for (let i = 0; i < 18; i++) { g.save(); g.rotate(i * 0.349); g.translate(0, -110); g.beginPath(); for (let k = 0; k < 4; k++) g.lineTo(((i * 7 + k * 5) % 9) - 4, ((i * 5 + k * 7) % 13) - 6); g.stroke(); g.restore(); }
   return new THREE.CanvasTexture(c);
 }
+function splat() { // a stain with drops thrown out of it, drawn once and turned every which way
+  const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'), dot = (x, y, r) => { g.beginPath(); g.arc(64 + x, 64 + y, r, 0, 7); g.fill(); }; g.fillStyle = '#fff';
+  for (let i = 0; i < 15; i++) { const a = i * 2.4, d = 7 + ((i * 37) % 13); dot(Math.cos(a) * d, Math.sin(a) * d, 9 + ((i * 53) % 7)); }
+  for (let i = 0; i < 17; i++) { const a = i * 0.77, d = 31 + ((i * 41) % 27); dot(Math.cos(a) * d, Math.sin(a) * d, 1.6 + ((i * 29) % 5)); if (i % 3 === 0) { g.lineWidth = 3; g.strokeStyle = '#fff'; g.beginPath(); g.moveTo(64 + Math.cos(a) * 18, 64 + Math.sin(a) * 18); g.lineTo(64 + Math.cos(a) * d, 64 + Math.sin(a) * d); g.stroke(); } }
+  return new THREE.CanvasTexture(c);
+}
 function fadeUp() { const c = document.createElement('canvas'); c.width = 64; c.height = 64; const g = c.getContext('2d'), d = g.createImageData(64, 64); for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) { const k = (y / 63) ** 1.6 * (0.62 + 0.38 * Math.sin(x * 0.59) * Math.sin(x * 1.37 + 1)), o = (y * 64 + x) * 4; d.data[o] = d.data[o + 1] = d.data[o + 2] = 255; d.data[o + 3] = 255 * k; } g.putImageData(d, 0, 0); const t = new THREE.CanvasTexture(c); t.wrapS = THREE.RepeatWrapping; return t; }
 
 export class View {
@@ -54,7 +67,7 @@ export class View {
     this.r.shadowMap.type = THREE.PCFShadowMap;
     this.post = this.q.glow ? new Post(this.r, { steps: this.q.glow }) : null;
     this.cam = new THREE.PerspectiveCamera(62, 1, 0.1, 420);
-    this.dot = softDot(); this.circle = runeCircle(); this.fadeUp = fadeUp(); this.film = null;
+    this.dot = softDot(); this.circle = runeCircle(); this.fadeUp = fadeUp(); this.splat = splat(); this.film = null;
     this.slow = 0;
     this.resize();
     new ResizeObserver(() => this.resize()).observe(canvas); // iPhones report the new size late when turned
@@ -170,10 +183,10 @@ export class View {
     this.heroes = players.map((pl, i) => this.addHero(pl, i !== you));
     this.enemies = new Map(); this.looseMesh = new Map(); this.shots = new Map(); this.taken = new Set(); this.flying = new Map(); this.traces = new Map(); this.crystals = []; this.hag = this.beacon = null;
     this.effects = [];
-    this.bits = new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.62), new THREE.MeshBasicMaterial({ color: 0xffffff }), 260);
+    this.bits = new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.62), new THREE.MeshBasicMaterial({ color: 0xffffff }), BITS);
     this.bits.frustumCulled = false;
     this.bitList = [];
-    for (let i = 0; i < 260; i++) { this.bits.setMatrixAt(i, m4.makeScale(0, 0, 0)); this.bits.setColorAt(i, c.set(0xffffff)); }
+    for (let i = 0; i < BITS; i++) { this.bits.setMatrixAt(i, m4.makeScale(0, 0, 0)); this.bits.setColorAt(i, c.set(0xffffff)); }
     s.add(this.bits);
     // Low mist, slowly sliding over the ground
     this.mist = Array.from({ length: this.q.mist }, (_, i) => { const o = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.dot, color: 0x8b9cc0, transparent: true, opacity: 0.085, depthWrite: false })); o.scale.set(15 + (i % 4) * 4, 3.2 + (i % 3), 1); o.at = [(i * 37.7) % 70, (i * 23.3) % 70]; s.add(o); return o; });
@@ -182,6 +195,12 @@ export class View {
     this.prints = new THREE.InstancedMesh(new THREE.CircleGeometry(1, 10).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x2a3650, transparent: true, opacity: 0.34, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -60 }), PRINTS);
     this.prints.frustumCulled = false; this.printN = 0; for (let i = 0; i < PRINTS; i++) this.prints.setMatrixAt(i, m4.makeScale(0, 0, 0));
     s.add(this.prints); this.trash.push(this.prints);
+    // Blood on the snow: the same way
+    this.stains = new THREE.InstancedMesh(new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: this.splat, color: 0xffffff, roughness: 0.32, transparent: true, opacity: 0.92, alphaTest: 0.05, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -80 }), STAINS);
+    this.stains.receiveShadow = true; this.stains.frustumCulled = false; this.stainN = 0; for (let i = 0; i < STAINS; i++) { this.stains.setMatrixAt(i, m4.makeScale(0, 0, 0)); this.stains.setColorAt(i, new THREE.Color(BLOOD.hero.stain)); }
+    this.stainAge = new Float32Array(STAINS).fill(99); this.stainFade = new THREE.InstancedBufferAttribute(new Float32Array(STAINS), 1); this.stainFade.setUsage(THREE.DynamicDrawUsage); this.stains.geometry.setAttribute('fade', this.stainFade);
+    this.stains.material.onBeforeCompile = (q) => { q.vertexShader = q.vertexShader.replace('#include <common>', '#include <common>\nattribute float fade;\nvarying float vFade;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvFade = fade;'); q.fragmentShader = q.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vFade;').replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.a *= vFade;'); };
+    this.stains.material.customProgramCacheKey = () => 'stain'; s.add(this.stains); this.trash.push(this.stains);
     // A soft patch of shade under everyone, for when real shadows are off
     this.shade = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: this.dot, color: 0x070b18, transparent: true, opacity: 0.85, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -80 }), 48);
     this.shade.frustumCulled = false; s.add(this.shade); this.trash.push(this.shade);
@@ -233,7 +252,24 @@ export class View {
     }
     this.trim();
   }
-  trim() { if (this.bitList.length > 260) this.bitList.splice(0, this.bitList.length - 260); }
+  trim() { const max = this.low ? 260 : BITS; if (this.bitList.length > max) this.bitList.splice(0, this.bitList.length - max); }
+  // Blood flies on from the blow, and stains the snow where it comes down. fx, fz: where the blow came from
+  blood(kind, x, y, z, fx, fz, n = 14, force = 1) {
+    const l = Math.hypot(x - fx, z - fz), dx = l > 0.05 ? (x - fx) / l : 0, dz = l > 0.05 ? (z - fz) / l : 0; if (this.low) n = Math.ceil(n * 0.6);
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * 6.3, side = Math.random() * 1.9 * force, on = (1 + Math.random() * 5.2) * force;
+      this.bitList.push({ x: x + Math.cos(a) * 0.15, y: y + (Math.random() - 0.5) * 0.5, z: z + Math.sin(a) * 0.15, vx: dx * on + Math.cos(a) * side, vy: (0.8 + Math.random() * 3.6) * force, vz: dz * on + Math.sin(a) * side, life: 1.5, size: 0.08 + Math.random() * Math.random() * 0.2, color: kind.drops[i % 3], kind, wet: i % 4 === 0 ? 1 : 2 });
+    }
+    for (let i = 0; i < 2; i++) { const o = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.dot, color: kind.mist, transparent: true, depthWrite: false })); this.add(o, 0.26, (k) => { o.position.set(x + dx * k * (0.6 + i) * force, y + 0.1 - k * 0.3, z + dz * k * (0.6 + i) * force); o.scale.setScalar((0.7 + k * 1.7) * force); o.material.opacity = 0.6 * (1 - k); }, true); } // a mist
+    this.stain(kind, x + dx * (0.5 + Math.random()), z + dz * (0.5 + Math.random()), (0.3 + Math.random() * 0.3) * Math.min(1.7, force)); this.trim();
+  }
+  stain(kind, x, z, r) {
+    const e = 0.3, y = this.floor(x, z), m = this.stainM || (this.stainM = { c: new THREE.Color(), m: new THREE.Matrix4(), q: new THREE.Quaternion(), r: new THREE.Quaternion(), up: new THREE.Vector3(0, 1, 0), n: new THREE.Vector3(), p: new THREE.Vector3(), s: new THREE.Vector3() });
+    if (Math.hypot(x, z) < 9) m.n.set(0, 1, 0); else m.n.set(height(x - e, z) - height(x + e, z), e * 2, height(x, z - e) - height(x, z + e)).normalize();
+    m.q.setFromUnitVectors(m.up, m.n).multiply(m.r.setFromAxisAngle(m.up, Math.random() * 6.3));
+    this.stainAge[this.stainN % STAINS] = 0; this.stains.setColorAt(this.stainN % STAINS, m.c.set(kind.stain)); this.stains.instanceColor.needsUpdate = true;
+    this.stains.setMatrixAt(this.stainN++ % STAINS, m.m.compose(m.p.set(x, y + 0.055, z), m.q, m.s.set(r, 1, r * (0.7 + Math.random() * 0.6)))); this.stains.instanceMatrix.needsUpdate = true;
+  }
   rise1(x, y, z, color, up = 2.4) { this.bitList.push({ x, y, z, vx: (Math.random() - 0.5) * 0.8, vy: up * (0.6 + Math.random() * 0.8), vz: (Math.random() - 0.5) * 0.8, g: -1, life: 0.8 + Math.random() * 0.6, size: 0.07 + Math.random() * 0.08, color }); this.trim(); }
   drawIn(x, y, z, tx, ty, tz, color) { const T = 0.55; this.bitList.push({ x, y, z, vx: (tx - x) / T, vy: (ty - y) / T, vz: (tz - z) / T, g: 0, life: T, size: 0.16, color }); this.trim(); }
   fountain(x, y, z, color) { for (let i = 0; i < (this.low ? 14 : 24); i++) { const a = Math.random() * 6.3, u = 1.2 + Math.random() * 2.6; this.bitList.push({ x, y, z, vx: Math.cos(a) * u, vy: 2 + Math.random() * 3.4, vz: Math.sin(a) * u, g: 5, life: 1 + Math.random() * 0.7, size: 0.07 + Math.random() * 0.06, color: i % 3 ? color : 0xffffff }); } this.trim(); }
@@ -445,8 +481,8 @@ export class View {
     const w = f.witch, on = w && !this.film; if (this.hag) { const h = this.hag; h.root.visible = !!on; if (!on) for (const q of [h.rags, h.shadow, ...h.bats]) q.visible = false; } if (this.beacon) this.beacon.visible = !!on; if (!on) return;
     if (!this.hag) {
       const o = (this.hag = this.hagReady); o.root.scale.setScalar(1.75); const t = this.tag('THE WITCH', '#ff9af2'); t.position.y = 2.75; t.scale.multiplyScalar(0.8); o.root.add(t); this.scene.add(o.root, o.rags, o.shadow, ...o.bats); o.tag = t; o.age = 0;
-      this.beacon = new THREE.Group(); const ring = this.onGround(new THREE.RingGeometry(0.965, 1, 90), { color: 0x74e0ff, opacity: 0.75 }), beam = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 3.4, 60, 24, 1, true), new THREE.MeshBasicMaterial({ color: 0x8fe8ff, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false }));
-      this.lay(ring, 0, 0, WARD_R, 0, 0.12); beam.position.y = 30; this.beacon.add(ring, beam); this.beacon.beam = beam; this.scene.add(this.beacon);
+      this.beacon = new THREE.Group(); const ring = this.onGround(new THREE.RingGeometry(0.955, 1, 90), { color: 0xff3cd8, opacity: 0.7 }), beam = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 3.4, 60, 24, 1, true), new THREE.MeshBasicMaterial({ color: 0x8fe8ff, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false }));
+      this.lay(ring, 0, 0, SEAL_R - 0.4, 0, 0.12); beam.position.y = 30; this.beacon.add(ring, beam); this.beacon.ring = ring; this.beacon.beam = beam; this.scene.add(this.beacon);
     }
     const o = this.hag, p = f.players[w.i], ground = this.floor(p.x, p.z), mine = w.i === this.you, was = o.yaw ?? p.yaw, h = Math.max(dt, 0.001); o.age += dt; o.tag.visible = !mine;
     for (const k of ['laughT', 'clawT', 'screamT', 'smokeT']) o[k] = Math.max(0, (o[k] || 0) - dt);
@@ -454,12 +490,15 @@ export class View {
     const jump = Math.hypot(p.x - (o.px ?? p.x), p.z - (o.pz ?? p.z)) > 5, air = Math.max(0, p.y - height(p.x, p.z)), soft = ease(mine ? 14 : 9, dt); // how fast she really goes, smoothed: positions arrive in steps
     if (!jump) { o.vx = lerp(o.vx || 0, (p.x - (o.px ?? p.x)) / h, soft); o.vz = lerp(o.vz || 0, (p.z - (o.pz ?? p.z)) / h, soft); o.vy = lerp(o.vy || 0, (air - (o.air || 0)) / h, soft); } o.px = p.x; o.pz = p.z; o.air = air;
     const s = Math.sin(o.yaw), c = Math.cos(o.yaw), fwd = -o.vx * s - o.vz * c, side = o.vx * c - o.vz * s, fast = Math.hypot(o.vx, o.vz); o.sp = fast;
-    o.slump = lerp(o.slump || 0, w.stun && !o.laughT && !o.screamT ? 1 : 0, ease(7, dt)); o.laugh = lerp(o.laugh || 0, o.laughT > 0 ? 1 : 0, ease(8, dt)); o.scream = lerp(o.scream || 0, o.screamT > 0 ? 1 : 0, ease(o.screamT > 0 ? 14 : 5, dt));
+    if (w.open) { // she is dying: she shrinks, and what she was made of blows away
+      o.dieT = (o.dieT || 0) + dt; o.root.scale.setScalar(1.75 * Math.max(0.05, 1 - (o.dieT / WITCH.fall) ** 2)); for (let n = 0; n < 4; n++) if (Math.random() < dt * 50) this.rise1(p.x + (Math.random() - 0.5) * 1.8, ground + Math.random() * 3.4, p.z + (Math.random() - 0.5) * 1.8, n % 2 ? 0x1c0a26 : 0xb45cff, 3.4);
+    }
+    o.slump = lerp(o.slump || 0, (w.stun || w.open) && !o.laughT && !o.screamT ? 1 : 0, ease(7, dt)); o.laugh = lerp(o.laugh || 0, o.laughT > 0 ? 1 : 0, ease(8, dt)); o.scream = lerp(o.scream || 0, o.screamT > 0 ? 1 : 0, ease(o.screamT > 0 ? 14 : 5, dt));
     let prey = null, pd = 1e9; f.players.forEach((q, i) => { const d = i === w.i || q.st !== 'up' ? 1e9 : Math.hypot(q.x - p.x, q.z - p.z); if (d < pd) { pd = d; prey = q; } });
     const gaze = prey && pd < 26 ? [Math.atan2(Math.sin(Math.atan2(p.x - prey.x, p.z - prey.z) - o.yaw), Math.cos(Math.atan2(p.x - prey.x, p.z - prey.z) - o.yaw)), -Math.atan2(air + 2.2, Math.max(2, pd))] : null; o.gaze = [0, 1].map((n) => lerp(o.gaze?.[n] || 0, gaze ? gaze[n] : 0, ease(6, dt)));
     o.alt = lerp(o.alt ?? ground, ground, air > 0.2 || jump ? 1 : ease(9, dt)); o.root.position.set(p.x, o.alt + air, p.z); o.root.rotation.y = o.yaw; // she floats over bumps instead of following each one
     R.flyWitch(o, { fwd, side, turn: o.spin, vy: o.vy, air, slump: o.slump, laugh: o.laugh, scream: o.scream, gaze: o.gaze, chase: gaze ? Math.min(1, Math.max(0, (15 - pd) / 8)) : 0, claw: o.clawT > 0 ? { k: 1 - o.clawT / o.clawLen, n: o.clawN } : null }, dt, time);
-    const gone = (o.gone = lerp(o.gone || 0, o.smokeT > 0.04 ? 1 : 0, ease(26, dt))), rage = w.open ? 1 : 0; o.body.scale.set(1 - gone * 0.75, 1 - gone * 0.55, 1 + gone * 0.5); o.body.visible = gone < 0.8; // in a rush there is nothing left of her but smoke and bats
+    const gone = (o.gone = lerp(o.gone || 0, o.smokeT > 0.04 ? 1 : 0, ease(26, dt))), rage = w.rage; o.body.scale.set(1 - gone * 0.75, 1 - gone * 0.55, 1 + gone * 0.5); o.body.visible = gone < 0.8; // in a rush there is nothing left of her but smoke and bats
     o.glow.material.opacity = (0.5 + rage * 0.35 + Math.sin(time * 7) * 0.08) * (1 - o.slump * 0.75); o.glow.scale.setScalar(0.3 + rage * 0.16 + o.scream * 0.5);
     this.trailRags(o, dt, time); this.flock(o, dt, time, gone); o.rags.visible = true; for (const b of o.bats) b.visible = true;
     for (const t of this.world.near(p.x, p.z)) if (t.r < 0.79 && air < 2 && Math.hypot(t.x - p.x, t.z - p.z) < t.r + 0.7 && o.through !== t) { o.through = t; this.burst(t.x, ground + 1.5, t.z, 0x7a1fd1, 14, 4, 0.26); this.burst(t.x, ground + 1.2, t.z, 0x1c0a26, 10, 3, 0.34); } // straight through the tree
@@ -468,7 +507,7 @@ export class View {
     const D = o.shadow; D.visible = air > 0.35; if (D.visible) { const T = o.vy > 0 ? 0.3 : 0.12; this.lay(D, p.x + o.vx * T, p.z + o.vz * T, WITCH.dive.r, time * 1.5, 0.13); D.material.opacity = Math.min(0.85, air * 0.4); }
     if (Math.random() < dt * (this.low ? 12 : 26) * (1 + rage * 0.6)) { const a = Math.random() * 6.3; this.rise1(p.x + Math.cos(a) * 1.2, ground + air + 0.2 + Math.random() * 2.5, p.z + Math.sin(a) * 1.2, Math.random() < 0.6 ? 0x7a1fd1 : 0xff5cf0, 1.4); }
     if (w.stun && !o.laughT && Math.random() < dt * 14) { const a = time * 5; this.rise1(p.x + Math.cos(a), ground + 4.2, p.z + Math.sin(a), 0xffe08a, 0.3); }
-    this.beacon.beam.material.opacity = lerp(this.beacon.beam.material.opacity, w.open && !w.shut ? (0.13 + Math.sin(time * 6) * 0.03) * Math.min(1, Math.max(0.12, (this.cam.position.length() - 5) / 22)) : 0, ease(5, dt)); this.beacon.beam.visible = !!w.open; this.beacon.children[0].visible = !w.open; this.beacon.children[0].material.opacity = 0.55 + Math.sin(time * 3) * 0.2;
+    this.beacon.beam.material.opacity = lerp(this.beacon.beam.material.opacity, w.open ? (0.13 + Math.sin(time * 6) * 0.03) * Math.min(1, Math.max(0.12, (this.cam.position.length() - 5) / 22)) : 0, ease(5, dt)); this.beacon.beam.visible = !!w.open; this.beacon.ring.visible = !w.open; this.beacon.ring.material.opacity = 0.55 + Math.sin(time * 3) * 0.2;
   }
   // The closing storm, the shut portal, and whoever is being pulled through it
   drawStorm(f, dt, time) {
@@ -476,8 +515,7 @@ export class View {
     this.stormR = Math.abs((this.stormR ?? 0) - w.storm) > 8 ? w.storm : lerp(this.stormR, w.storm, ease(4, dt)); const u = o.material.uniforms;
     o.scale.set(this.stormR, 30, this.stormR); o.position.y = 13.5; u.uR.value = this.stormR; u.uA.value = lerp(u.uA.value, 1, ease(1.2, dt)); u.uB.value = this.bolt;
     if (Math.random() < dt * (this.low ? 10 : 24)) { const me = f.players[this.you], a = Math.atan2(me.z, me.x) + (Math.random() - 0.5) * 1.1, r = this.stormR; this.rise1(Math.cos(a) * r, this.floor(Math.cos(a) * r, Math.sin(a) * r) + Math.random(), Math.sin(a) * r, Math.random() < 0.6 ? 0x7a1fd1 : 0xff5cf0, 3.4); }
-    const k = (S.k = lerp(S.k || 0, w.shut > 0 ? 1 : 0, ease(9, dt))); S.visible = k > 0.02; S.scale.setScalar(Math.max(0.02, k)); S.children[0].rotation.z = time * 0.9; S.children[1].rotation.z = -time * 0.9;
-    f.players.forEach((p, i) => { if (!(w.slip[i] > 0) || p.st !== 'up') return; const y = this.floor(p.x, p.z); for (let n = 0; n < 3; n++) if (Math.random() < dt * 40) { const a = time * 9 + n * 2.1, d = 1.1 * (1 - w.slip[i] * 0.6); this.drawIn(p.x + Math.cos(a) * d, y + Math.random() * 2, p.z + Math.sin(a) * d, p.x * 0.3, y + 4, 0, n ? 0x9ff0ff : 0xffffff); } });
+    const k = (S.k = lerp(S.k || 0, w.open ? 0 : 1, ease(5, dt))); S.visible = k > 0.02; S.scale.setScalar(Math.max(0.02, k)); S.children[0].rotation.z = time * 0.9; S.children[1].rotation.z = -time * 0.9;
     const h = f.players[w.i], me = f.players[this.you], d = Math.hypot(h.x - me.x, h.z - me.z); this.fear = lerp(this.fear || 0, w.i !== this.you && me.st === 'up' ? Math.max(0, 1 - d / 17) : 0, ease(4, dt));
   }
   lightning(x, z, r, len) {
@@ -494,7 +532,16 @@ export class View {
       this.bolt = Math.max(this.bolt, 0.75); this.pillar(x, z, r * 0.7, 9, 0xd08bff, 0.45);
     }, len * 1000);
   }
-  sealed(on) { this.ring(0, 0, 10, on ? 0xff2fd0 : 0x9ff0ff, 0.7); this.burst(0, this.floor(0, 0) + 4.4, 0, on ? 0x7a1fd1 : 0xd8fbff, 50, 10, 0.24); }
+  nova(i, r, len) { // the dark is drawn into her, and then it bursts
+    const p = this.heroes[i].root.position, x = p.x, z = p.z, y = this.floor(x, z); this.mark(x, z, r, len); this.sign(x, z, r, 0xff2fd0, len + 0.2, 0.1); if (this.hag) this.hag.screamT = len;
+    const o = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.dot, color: 0xff3ce0, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    this.add(o, len, (k) => { o.position.set(x, y + 2.6, z); o.scale.setScalar(1 + k * 6); o.material.opacity = 0.15 + k * 0.55; for (let n = 0; n < 2; n++) if (Math.random() < 0.6) { const a = Math.random() * 6.3, d = r * (0.5 + Math.random() * 0.5); this.drawIn(x + Math.cos(a) * d, y + Math.random() * 2, z + Math.sin(a) * d, x, y + 2.6, z, n ? 0x7a1fd1 : 0xff5cf0); } }, true);
+    setTimeout(() => { if (!this.scene) return; this.ring(x, z, r * 1.25, 0xff5cf0, 0.5); this.ring(x, z, r * 0.8, 0xb45cff, 0.7); this.pillar(x, z, r * 0.45, 12, 0xd64bff, 0.6); this.burst(x, y + 1.6, z, 0xff5cf0, 40, 15, 0.26); this.bolt = Math.max(this.bolt || 0, 0.9); }, len * 1000);
+  }
+  roll(i, yaw) { const h = this.heroes[i], p = h.root.position; h.rollT = WITCH.roll.len; h.rollYaw = yaw; this.puff(p.x, p.z, 0.9); }
+  dodged(i) { const p = this.heroes[i].root.position; this.ring(p.x, p.z, 2.4, 0xdff4ff, 0.3); this.heroes[i].ghosts = 0.16; }
+  drank(i) { const p = this.heroes[i].root.position; this.fountain(p.x, p.y + 1.2, p.z, 0xffa63c); this.ring(p.x, p.z, 2.2, 0xffc857, 0.5); }
+  witchDies(i) { const p = this.hag ? this.hag.root.position : this.heroes[i].root.position; this.ring(p.x, p.z, 18, 0x9ff0ff, 1.1); this.ring(p.x, p.z, 10, 0xff5cf0, 0.8); this.pillar(p.x, p.z, 2.6, 22, 0xd8b0ff, 1.8); this.blood(BLOOD.dark, p.x, p.y + 2.3, p.z, p.x, p.z, 24, 1.6); this.pillar(0, 0, 5, 40, 0x9ff0ff, 2.2); this.burst(0, this.floor(0, 0) + 4.4, 0, 0xd8fbff, 60, 12, 0.24); if (this.hag) this.hag.screamT = 1.1; }
   claw(i, yaw, wind, n = 0) {
     const o = this.hag; if (o) { o.clawT = o.clawLen = wind * 2; o.clawYaw = yaw; o.clawN = n; }
     setTimeout(() => { // four claws, four cuts in the air
@@ -523,22 +570,28 @@ export class View {
   }
   blink(i, yaw, len) { if (this.hag) this.hag.smokeT = WITCH.blink.time + (i === this.you ? 0 : 0.1); const p = this.heroes[i].root.position, y = p.y; for (let n = 0; n < 9; n++) { const d = (n / 8) * len; setTimeout(() => this.scene && this.burst(p.x - Math.sin(yaw) * 0.4, y + 1.6, p.z - Math.cos(yaw) * 0.4, n % 2 ? 0x7a1fd1 : 0x1c0a26, 7, 4, 0.24), d * 22); } this.ring(p.x, p.z, 4, 0xb45cff, 0.4); }
   stagger(i) { const p = this.heroes[i].root.position; this.ring(p.x, p.z, 7, 0xffe08a, 0.6); this.burst(p.x, p.y + 3, p.z, 0xffe08a, 34, 8, 0.16); this.pillar(p.x, p.z, 1.8, 9, 0xffd27a, 0.8); }
-  through(i) { const p = this.heroes[i].root.position; this.pillar(0, 0, 3.4, 18, 0x9ff0ff, 1.2); this.ring(p.x, p.z, 8, 0x9ff0ff, 0.8); this.burst(p.x, p.y + 1.2, p.z, 0xd8fbff, 40, 8, 0.18); }
   quake(x, z, r) { const y = this.floor(x, z); this.ring(x, z, r * 1.25, 0xb45cff, 0.55); this.burst(x, y + 0.3, z, 0x8a3cd6, 26, 9, 0.3); this.burst(x, y + 0.2, z, 0xe8f2ff, 14, 5, 0.2); this.puff(x, z, 2.6); for (let i = 0; i < 9; i++) { const a = i * 0.7 + x, d = r * (0.35 + (i % 3) * 0.22), o = new THREE.Mesh(new THREE.ConeGeometry(0.2, 1.3 + (i % 3) * 0.4, 5), new THREE.MeshStandardMaterial({ color: i % 2 ? 0x3d1f52 : 0xb8ac8c, roughness: 0.6, flatShading: true })); o.position.set(x + Math.cos(a) * d, y, z + Math.sin(a) * d); o.rotation.set(Math.sin(a) * 0.4, 0, -Math.cos(a) * 0.4); this.add(o, 1.5, (k) => { o.position.y = y + 0.35 - Math.max(0, k - 0.55) * 4 - (1 - Math.min(1, k * 14)) * 1.6; }); } }
   kingFalls(id) { const o = this.enemies.get(id); if (!o) return; this.enemies.delete(id); o.do = { k: 'die', t: 0, len: 9 }; this.dying.push(o); const p = o.root.position; this.ring(p.x, p.z, 16, 0xb45cff, 1); this.pillar(p.x, p.z, 2.4, 14, 0xc77dff, 1.2); }
   rise(id, x, z) { this.burst(x, height(x, z) + 0.2, z, 0x4a3a5e, 9, 4, 0.22); this.born = this.born || new Map(); this.born.set(id, 0); }
-  die(id, x, z, k) {
-    this.burst(x, height(x, z) + 1, z, k === 'zombie' ? 0x8fb46b : k === 'crawler' ? 0xb0475c : 0x8a5cd6, 14, 5, 0.2);
+  die(id, x, z, k, by) {
+    const p = by >= 0 ? this.heroes[by].root.position : { x, z }; this.blood(bloodOf(k), x, height(x, z) + 1, z, p.x, p.z, 14, 1.15); this.stain(bloodOf(k), x, z, 0.5 + Math.random() * 0.2);
+    this.burst(x, height(x, z) + 1, z, k === 'zombie' ? 0x8fb46b : 0x8a5cd6, 7, 4, 0.17);
     this.drop(id);
   }
   drop(id) { this.taken.delete(id); for (const h of this.heroes) if (h.load?.id === id) this.unload(h); const f = this.flying.get(id); if (f) { this.scene.remove(f.root); } const e = this.enemies.get(id); if (e) { this.scene.remove(e.root); this.enemies.delete(id); } }
-  hit(id) { const e = this.enemies.get(id); if (e) { e.pop = 0.16; this.burst(e.root.position.x, e.root.position.y + 1.1, e.root.position.z, 0xffffff, 3, 3, 0.09); } }
+  hit(id, by) {
+    const e = this.enemies.get(id); if (!e) return; e.pop = 0.16; const p = e.root.position, q = this.heroes[by]?.root.position || p, big = e.k === 'b', d = Math.hypot(q.x - p.x, q.z - p.z) || 1, out = big ? 1.3 / d : 0; // the King is wide: he bleeds where he is struck
+    this.blood(bloodOf(e.k), p.x + (q.x - p.x) * out, p.y + (big ? 2 : 1.15), p.z + (q.z - p.z) * out, big ? p.x : q.x, big ? p.z : q.z, big ? 8 : 9, 0.95);
+  }
+  bleed(i, x, z) { const p = this.heroes[i].root.position; this.blood(BLOOD.hero, p.x, p.y + 1.3, p.z, x, z, 5, 0.6); } // only a little: whoever is hit feels it on their own screen
+  gash(i, by, crit) { const p = this.hag ? this.hag.root.position : this.heroes[i].root.position, q = this.heroes[by].root.position; this.blood(BLOOD.dark, p.x, p.y + 2.3, p.z, q.x, q.z, crit ? 15 : 8, crit ? 1.4 : 1.05); if (crit) this.burst(p.x, p.y + 2.4, p.z, 0xffe08a, 8, 6, 0.12); }
 
   // ---- Every frame ---------------------------------------------------------------------------------
   drawHero(h, p, dt, time) {
     if (p.act !== 'revive' && !(h.helpT > 0)) { h.slide.x *= 1 - ease(5, dt); h.slide.z *= 1 - ease(5, dt); }
     h.helpT = Math.max(0, (h.helpT || 0) - dt);
     const x = p.x + h.slide.x, z = p.z + h.slide.z, ground = this.floor(x, z), y = this.film ? p.y : p.y + ground - height(p.x, p.z), q = { ...p, x, y, z };
+    if (h.rollT > 0) { h.rollT -= dt; const k = 1 - Math.max(0, h.rollT) / WITCH.roll.len; q.face = h.rollYaw; q.tumble = -k * Math.PI * 2; q.centre = 1 - Math.sin(k * Math.PI) * 0.48; q.tuck = Math.sqrt(Math.sin(k * Math.PI)); }
     R.poseHero(h, q, dt, time, ground);
     h.rune.visible = !!p.carry; h.rune.position.y = 0.34 + Math.sin(time * 3) * 0.05;
     h.dome.visible = !!p.shield; h.dome.rotation.y = 0; h.dome.material.opacity = 0.17 + Math.sin(time * 8) * 0.05; h.dome.scale.setScalar(Math.max(0.05, h.wall || 0));
@@ -601,7 +654,7 @@ export class View {
     const dark = f.dark && !film && !f.witch ? 1 : 0, witch = !film && f.witch;
     this.dim = lerp(this.dim ?? 0, dark, ease(dark ? 7 : 2, dt));
     const me = f.players[this.you], far = me.cls === 'archer' ? 0.72 : 1, eye = film ? film.focus : me; // eye: what the picture is about
-    this.gloom = lerp(this.gloom || 0, film ? film.gloom : witch ? (witch.open ? 1 : 0.62) : 0, ease(witch ? 1.6 : 6, dt)); this.bolt = Math.max(0, (this.bolt || 0) - dt * 3.2); const crack = this.bolt > 0 ? this.bolt * (0.55 + 0.45 * Math.sin(this.bolt * 34)) : 0, c0 = this.c0 || (this.c0 = new THREE.Color());
+    this.gloom = lerp(this.gloom || 0, film ? film.gloom : witch ? (witch.open ? 0 : witch.rage ? 1 : 0.62) : 0, ease(witch ? 1.6 : 6, dt)); this.bolt = Math.max(0, (this.bolt || 0) - dt * 3.2); const crack = this.bolt > 0 ? this.bolt * (0.55 + 0.45 * Math.sin(this.bolt * 34)) : 0, c0 = this.c0 || (this.c0 = new THREE.Color());
     s.fog.density = lerp(FOG, 0.05, this.dim) * far; s.fog.color.setHex(NIGHT).lerp(c0.setHex(0x12061a), this.gloom).multiplyScalar(1 - this.dim * 0.88); // snow is bright: without lanterns it must go properly dark
     this.hemi.intensity = lerp(SKYLIGHT, 0.24, this.dim); this.moon.intensity = lerp(MOONLIGHT, 0.32, this.dim); s.environmentIntensity = lerp(1.6, 0.25, this.dim); this.dome.material.uniforms.uDim.value = this.dim; this.dome.material.uniforms.uEvil.value = this.gloom; this.dome.material.uniforms.uBolt.value = crack;
     this.hemi.color.setHex(0x8fa6d8).lerp(c0.setHex(0x8a4ac0), this.gloom); this.moon.color.setHex(0xb9ccff).lerp(c0.setHex(0xff6a7a), this.gloom); this.hemi.intensity = this.hemi.intensity * (1 - this.gloom * 0.35) + crack * 3.4; this.moon.intensity *= 1 - this.gloom * 0.45; X.tick(time); this.snow.material.uniforms.uDim.value = this.dim; this.snow.material.uniforms.uC.value.copy(this.cam.position); this.snow.material.uniforms.uH.value = this.r.domElement.height;
@@ -630,7 +683,7 @@ export class View {
     for (const id of [...this.enemies.keys()]) if (!seen.has(id)) this.drop(id);
     this.dying = this.dying.filter((o) => { const p = o.root.position; R.poseKing(o, { x: p.x, z: p.z, y: this.floor(p.x, p.z), yaw: o.yaw }, dt, time); if (Math.random() < dt * 30) this.burst(p.x, this.floor(p.x, p.z) + Math.random() * 3.5, p.z, Math.random() < 0.5 ? 0x8a3cd6 : 0x4a5a3a, 5, 5, 0.26); if (o.do && o.do.t < 2.6) return true; s.remove(o.root); return false; });
 
-    this.prints.visible = !film; this.shade.visible = !this.moon.castShadow;
+    this.prints.visible = this.stains.visible = !film; this.shade.visible = !this.moon.castShadow;
     if (this.shade.visible) {
       let n = 0; const m = this.shadeM || (this.shadeM = new THREE.Matrix4()), put = (x, z, r) => { if (n < 48) this.shade.setMatrixAt(n++, m.makeScale(r, 1, r).setPosition(x, this.floor(x, z) + 0.05, z)); };
       for (const h of this.heroes) if (h.root.visible && h.skinned === 'solid') { const p = h.root.position; put(p.x, p.z, 2.3); }
@@ -674,7 +727,7 @@ export class View {
     });
     P.sockets.forEach((r, i) => { r.visible = i < f.runes; r.rotation.y = time * 0.8; });
     const need = f.ready ? 1 : rep * 0.6;
-    if (witch?.shut > 0) this.evil = 1;
+    if (witch && !witch.open) this.evil = Math.max(this.evil, 0.55);
     P.mat.uniforms.t.value = time; P.mat.uniforms.power.value = lerp(P.mat.uniforms.power.value, need, ease(2, dt)); P.mat.uniforms.evil.value = this.evil;
     this.gateGlow = (4 + rep * 14 + this.evil * 40) * (this.post ? (witch ? 0.35 : 0.7) : 1); // real glow is added later, so the lamp itself can be weaker
 
@@ -684,11 +737,13 @@ export class View {
       if (o.left <= -0.1) { s.remove(o.o); this.shots.delete(id); }
     }
     const m4 = this.m4 || (this.m4 = new THREE.Matrix4()), c = this.c || (this.c = new THREE.Color());
+    for (let i = 0; i < STAINS; i++) if (this.stainAge[i] < 99) { const a = (this.stainAge[i] += dt), k = Math.max(0, Math.min(1, a * 6, 1 - (a - WET) / DRY)); this.stainFade.array[i] = k; if (a > WET + DRY) this.stainAge[i] = 99; this.stainFade.needsUpdate = true; }
     this.bitList = this.bitList.filter((b) => (b.life -= dt) > 0);
-    for (let i = 0; i < 260; i++) {
+    for (let i = 0; i < BITS; i++) {
       const b = this.bitList[i];
       if (!b) { if (i >= (this.bitN || 0)) break; m4.makeScale(0, 0, 0); this.bits.setMatrixAt(i, m4); continue; }
       b.vy -= (b.g ?? 16) * dt; b.x += b.vx * dt; b.y = Math.max(this.floor(b.x, b.z) + 0.05, b.y + b.vy * dt); b.z += b.vz * dt;
+      if (b.wet && b.vy < 0 && b.y < this.floor(b.x, b.z) + 0.07) { if (b.wet === 1) this.stain(b.kind, b.x, b.z, 0.09 + b.size * 1.3); b.wet = 0; b.life = 0.01; }
       const near = (b.x - this.cam.position.x) ** 2 + (b.y - this.cam.position.y) ** 2 + (b.z - this.cam.position.z) ** 2, z = b.size * 0.68 * Math.min(1, b.life * 3) * Math.min(1, near / 14); // none fly into the lens
       m4.makeScale(z, z, z).setPosition(b.x, b.y, b.z);
       this.bits.setMatrixAt(i, m4); this.bits.setColorAt(i, c.set(b.color));

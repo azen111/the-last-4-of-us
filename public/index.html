@@ -26,7 +26,7 @@
     <label for="name">Your name</label>
     <input id="name" maxlength="14" autocomplete="off" spellcheck="false" placeholder="Hero">
     <button id="create" class="big">Create a room</button>
-    <div class="or"><span>or join a friend</span></div>
+    <div id="or" class="or"><span>or join a friend</span></div>
     <form id="joinform" class="row">
       <input id="code" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="CODE" aria-label="Room code">
       <button id="join">Join</button>
@@ -49,14 +49,14 @@
 </main>
 
 <div id="hud" hidden>
-  <div id="vig"></div>
-  <div id="top"><canvas id="compass" width="720" height="56"></canvas><div id="line"><div id="clock">10:00</div><div id="bar"><i></i><b></b></div><div id="runes"></div></div><div id="goal"></div><div id="task"></div><div id="boss" hidden><span>The Grave King</span><i><b></b></i></div>
+  <div id="vig"></div><div id="gore" aria-hidden="true"></div>
+  <div id="top"><canvas id="compass" width="720" height="56"></canvas><div id="line"><div id="clock">10:00</div><div id="bar"><i></i><b></b></div><div id="runes"></div></div><div id="goal"></div><div id="task"></div><div id="boss" hidden><span>The Grave King</span><i><b></b></i><div id="poise"><i></i></div></div>
     <div id="news" role="status"><div id="shout" hidden></div><div id="toasts"></div></div></div>
   <div id="team"></div>
   <canvas id="map" width="320" height="320"></canvas>
   <div id="cross"></div>
   <div id="prompt"><span></span><i><b></b></i></div>
-  <div id="self"><div id="hp"><i></i><span></span></div></div>
+  <div id="self"><div id="duel"></div><div id="mine"></div><div id="hp"><i></i><span></span></div></div>
   <div id="spbox"><div id="sp"></div><small id="spname"></small></div>
   <div id="evil" hidden></div>
   <div id="log"></div>
@@ -76,9 +76,9 @@
   <li>Keep moving! Zombies cannot hurt you, and the others can't tell.</li>
   <li>Find <b>3 dark crystals</b>. Only you see their purple light.</li>
   <li>Your magic leaves <b>traces</b>. They show up later. Wipe them away before someone reads three.</li>
-  <li>Then break the portal. If it opens, you become the witch and hunt them.</li></ul><button id="revok">I understand</button></div></div>
+  <li>Then break the portal. If you can't, survive the vote: you become the witch and fight them all.</li></ul><button id="revok">I understand</button></div></div>
 
-<div id="vote" hidden><div class="card vbox"><div class="vhead"><h2>Who is the traitor?</h2><b id="vtime"></b><p>The portal is open. Pick right, and the witch starts slow and dazed.<span id="vhint"></span></p></div>
+<div id="vote" hidden><div class="card vbox"><div class="vhead"><h2>Who is the traitor?</h2><b id="vtime"></b><p>The portal is mended. Throw out the traitor and you all win. A tie or a wrong pick wakes the witch, and you must fight her.<span id="vhint"></span></p></div>
   <div class="vleft"><div id="vcards"></div><button id="vnone" class="ghostbtn">I don't know, pick nobody</button></div>
   <div class="vright"><div id="vlog"></div><div id="quick"></div><form id="vchat" class="row"><input id="vin" maxlength="120" autocomplete="off" placeholder="Talk it out..."><button>Send</button></form></div></div></div>
 

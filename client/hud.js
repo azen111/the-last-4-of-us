@@ -22,6 +22,8 @@ const P = {
   flame: '<path d="M12.500 1c.8 4.500 6 6.500 6 13a6.500 6.500 0 01-13 0c0-3 1.500-5 2.700-6.500.3 1.800 1 2.700 2.100 3.200C10 7 10.500 3.500 12.500 1z"/><path d="M12 13c1.500 1.500 2.500 2.500 2.500 4.500a2.500 2.500 0 01-5 0c0-1.800 1.500-2.500 2.500-4.500z" fill="#fff"/>',
   spin: '<path d="M19.800 11A8 8 0 006 6.500M4.200 13A8 8 0 0018 17.500" fill="none" stroke="currentColor" stroke-width="3"/><path d="M8.500 2v7H1.800zM15.500 22v-7h6.700z"/>',
   pierce: '<path d="M7 10.500h8V6l8 6-8 6v-4.500H7z"/><path d="M1 10.500h4v3H1zM4 6h6v2H4zM4 16h6v2H4z"/>',
+  roll: '<path d="M12 3a9 9 0 11-8.700 6.700l2.900.8A6 6 0 1012 6v3.200L6.800 5 12 .8z"/><circle cx="12" cy="12" r="2.600"/>',
+  flask: '<path d="M9 1.500h6v2.200h-1V8c3.300 1 5.500 3.700 5.500 7 0 4.300-3.300 7.500-7.500 7.500S4.500 19.300 4.500 15c0-3.300 2.200-6 5.500-7V3.700H9z"/><path d="M7 14.500h10c.2 3.300-2 5.700-5 5.700s-5.200-2.400-5-5.700z" fill="#ff9a2e"/>',
   heart: '<path d="M12 21.500C4.500 16 1.500 12.500 1.500 8.200A5.500 5.500 0 0112 5.800a5.500 5.500 0 0110.500 2.400c0 4.300-3 7.800-10.500 13.300z"/><path d="M10.700 8h2.600v2.700H16v2.600h-2.700V16h-2.600v-2.700H8v-2.600h2.700z" fill="#fff"/>',
   dash: '<path d="M2 5l7 7-7 7h4.500l7-7-7-7zM11 5l7 7-7 7h4.500l7-7-7-7z"/>', hurl: '<path d="M8 2h7l4 3.500-1 5L13.500 13H8L4.500 9.500 5 5z"/><path d="M3 13l4 3h10l4-3v3.500L17.500 20v3h-11v-3L3 16.500z"/>',
   skull: '<path fill-rule="evenodd" d="M12 1.500c5.500 0 9 3.700 9 8.500 0 3.300-1.500 5.500-3.500 7v4.500h-11V17C4.500 15.500 3 13.300 3 10c0-4.800 3.500-8.500 9-8.500zM8.300 9A2.300 2.300 0 108.300 13.600 2.300 2.300 0 008.300 9zm7.400 0a2.300 2.300 0 100 4.600 2.300 2.300 0 000-4.600zM12 13.500l-1.500 3h3z"/>',
@@ -64,7 +66,7 @@ export function lobby(m, pick, level) {
   $('levelnote').textContent = (LEVELS[m.level]?.blurb || '') + (m.host === m.you ? '' : ' The host chooses.');
   const boss = m.host === m.you, n = m.seats.filter(Boolean).length;
   $('start').hidden = !boss;
-  $('lnote').textContent = (n < 4 ? (m.lan && inviteBase(m) === m.lan ? 'Friends on your Wi-Fi: open ' + m.lan.slice(7) + ' and type the code. ' : 'Send the code to your friends. ') + 'Bots play the empty seats. ' : 'Everyone is here. ') + (boss ? '' : 'Waiting for ' + (m.seats[m.host]?.name || 'the host') + ' to start.');
+  $('lnote').textContent = (n < 4 ? (m.lan && inviteBase(m) === m.lan ? 'This room only works on your own Wi-Fi. Friends there: open ' + m.lan.slice(7) + ' and type the code. ' : 'Send the code to your friends. ') + 'Bots play the empty seats. ' : 'Everyone is here. ') + (boss ? '' : 'Waiting for ' + (m.seats[m.host]?.name || 'the host') + ' to start.');
 }
 
 // A small note: things worth knowing
@@ -104,19 +106,23 @@ export function chatLine(m) {
 }
 
 let rows = [];
+const tally = () => { const k = el('em', 'kills'); k.append(icon('skull', '#10152f'), el('b', '', '0')); k.title = 'Kills'; return k; };
+const count = (k, n) => { if (!k || k.lastChild.textContent === String(n)) return; k.lastChild.textContent = n; k.style.animation = 'none'; void k.offsetWidth; k.style.animation = ''; };
 export function setup(players, you) {
   const cls = players[you].cls, c = HERO_COLOR[cls];
-  rows = players.map((p) => { const r = el('div', 'mate'), d = el('div'), n = el('span', '', p.name), u = el('u'), i = el('i'); r.style.setProperty('--c', HERO_COLOR[p.cls]); u.append(i); d.append(n, u); r.append(face(p.cls), d); return { r, i, n, name: p.name, max: HEROES[p.cls].hp }; });
+  rows = players.map((p) => { const r = el('div', 'mate'), d = el('div'), n = el('b', '', p.name), k = tally(), top = el('span'), u = el('u'), i = el('i'); r.style.setProperty('--c', HERO_COLOR[p.cls]); u.append(i); top.append(n, k); d.append(top, u); r.append(face(p.cls), d); return { r, i, n, k, name: p.name, max: HEROES[p.cls].hp }; });
   $('team').replaceChildren(...rows.filter((_, i) => i !== you).map((x) => x.r));
+  { const n = el('b', '', players[you].name), k = tally(); $('mine').replaceChildren(n, k); rows[you].mine = k; } // your own name and kills, over your health
+  $('tjump').replaceChildren(icon('jump')); $('duel').replaceChildren(...[0, 1, 2].map(() => { const e = el('u'); e.append(icon('roll')); return e; }), icon('flask'), el('b', '', '0'));
   $('runes').replaceChildren(...[0, 1, 2, 3].map(() => icon('rune')));
   $('bar').querySelector('b').style.left = tune.portal_need + '%';
   arm(ATTACK[cls], SPECIAL[cls], c); quiet();
   $('spname').textContent = 'Q  ' + HEROES[cls].special.name;
   for (const id of ['log', 'vlog', 'toasts']) $(id).replaceChildren();
-  $('evil').hidden = $('offer').hidden = true; $('evil').replaceChildren(); $('task').textContent = ''; $('hud').classList.remove('hunt', 'witch'); $('boss').querySelector('span').textContent = 'The Grave King'; $('vig').style.opacity = 0; $('map').classList.remove('large');
+  $('evil').hidden = $('offer').hidden = true; $('evil').replaceChildren(); $('task').textContent = ''; $('hud').classList.remove('hunt', 'witch', 'rage', 'duel'); $('boss').classList.remove('open'); $('boss').querySelector('span').textContent = 'The Grave King'; $('vig').style.opacity = 0; $('map').classList.remove('large');
 }
 const mmss = (s) => { s = Math.ceil(s); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
-const VERB = { revive: 'revive', crystal: 'take the dark crystal', place: 'set the rune stone', mend: 'mend the portal', rune: 'pick up the rune stone', search: 'cleanse the shrine', trace: 'read the dark trace', leave: 'leave the rune here (secret)', kneel: 'kneel at the shrine (secret)', scratch: 'scratch a false trace (secret)' };
+const VERB = { revive: 'revive', drink: 'drink and heal', crystal: 'take the dark crystal', place: 'set the rune stone', mend: 'mend the portal', rune: 'pick up the rune stone', search: 'cleanse the shrine', trace: 'read the dark trace', leave: 'leave the rune here (secret)', kneel: 'kneel at the shrine (secret)', scratch: 'scratch a false trace (secret)' };
 export const errand = (k, o, players) => SECRETS[k].text.replace('{n}', o >= 0 ? players[o].name : '');
 const text = (e, s) => { if (e.textContent !== s) e.textContent = s; };
 
@@ -126,22 +132,28 @@ export function update(s, you, mobile, map) {
   $('bar').firstChild.style.width = s.rep + '%'; $('bar').className = s.runes >= 4 && s.rep >= tune.portal_need ? 'ok' : '';
   [...$('runes').children].forEach((r, i) => r.setAttribute('class', i < s.runes ? 'on' : ''));
   const king = s.E.find((e) => e[1] === 'b'); $('boss').hidden = !king; $('hud').classList.toggle('king', !!king); if (king) $('boss').querySelector('b').style.width = Math.max(0, king[5]) * 100 + '%';
-  const W = s.ph === 'hunt' || s.ph === 'end' ? s.W : null, hag = W?.i === you; $('hud').classList.toggle('hunt', !!W); $('hud').classList.toggle('witch', hag); if (W) { $('boss').hidden = false; text($('boss').querySelector('span'), W.stun ? (hag ? 'You cannot move yet' : 'The witch cannot move!') : 'The Witch: ' + rows[W.i].name); $('boss').querySelector('b').style.width = (W.stun ? 0 : W.poise * 100) + '%'; text($('spname'), hag ? 'Q  Dark Hex' : 'Q  ' + HEROES[map.cls].special.name); }
+  const W = s.ph === 'hunt' || s.ph === 'end' ? s.W : null, hag = W?.i === you, duel = !!W && !hag && !!me.roll; $('hud').classList.toggle('hunt', !!W); $('hud').classList.toggle('witch', hag); $('hud').classList.toggle('rage', !!W?.rage); $('hud').classList.toggle('duel', duel);
+  if (W) {
+    $('boss').hidden = false; $('boss').classList.toggle('open', !!W.crit);
+    text($('boss').querySelector('span'), W.crit ? (hag ? 'Staggered! You cannot move' : 'STAGGERED! Hit her now!') : W.stun && !W.rage ? (hag ? 'You are waking up' : 'The Witch is waking up') : hag ? 'You are the witch. Kills: ' + (P0[13] || 0) : 'The Witch: ' + rows[W.i].name);
+    $('boss').querySelector('b').style.width = W.hp * 100 + '%'; $('poise').firstChild.style.width = (W.crit ? 0 : W.poise * 100) + '%'; text($('spname'), hag ? 'Q  Dark Hex' : 'Q  ' + HEROES[map.cls].special.name);
+  }
+  if (duel) { [...$('duel').querySelectorAll('u')].forEach((e, i) => e.style.setProperty('--f', Math.max(0, Math.min(1, me.roll.puff - i)) * 100 + '%')); text($('duel').lastChild, String(me.flask)); $('duel').classList.toggle('dry', !me.flask); }
   const T = me.task; text($('task'), T && !T.done && s.ph === 'play' ? 'Secret: ' + errand(T.k, T.o, rows) + (T.need > 1 ? '  ' + T.v + ' / ' + T.need + ' s' : '') : '');
   const carrying = P0[6], looking = s.woken - s.runes - s.L.length - s.P.filter((p) => p[6]).length;
-  text($('goal'), W ? (hag ? (W.open ? (W.shut > 0 ? 'The portal is shut for ' + Math.ceil(W.shut) : 'Stop them! Claw them out of the light') : 'Catch them! The portal opens in ' + Math.ceil(W.opens)) : P0[5] === 'safe' ? 'You are safe. Through: ' + W.safe + ' of ' + W.need : P0[5] === 'ghost' ? 'You were left behind' : P0[5] === 'down' ? 'You are down! A friend can still lift you' : Math.hypot(P0[0], P0[2]) > W.storm ? 'GET OUT OF THE STORM!' : W.shut > 0 ? 'She shut the portal! Hit her, or wait ' + Math.ceil(W.shut) : W.open ? 'RUN TO THE PORTAL! Through: ' + W.safe + ' of ' + W.need : 'Survive! The portal opens in ' + Math.ceil(W.opens))
+  text($('goal'), W ? (W.open ? (hag ? 'They beat you' : 'The portal is open!') : hag ? 'Kill them all before the time runs out' : P0[5] === 'ghost' ? (W.lost === you ? 'You were left behind' : 'You are a ghost now') : P0[5] === 'down' ? 'You are down! A friend can still lift you' : Math.hypot(P0[0], P0[2]) > W.storm ? 'GET OUT OF THE STORM!' : 'Defeat the witch to open the portal')
     : P0[5] === 'ghost' ? 'You are a ghost. You still get a vote.'
     : P0[5] === 'down' ? (me.evil ? 'You are playing dead' : 'You are down! Hold on for ' + P0[10])
     : king && !carrying ? 'Dodge the red circles, jump the shockwaves'
     : carrying ? 'Carry the rune stone to the portal' : s.L.length ? 'A rune stone is lying on the ground'
     : looking > 0 ? 'Search the shrines for a rune stone' : s.rep < s.runes * 25 - 0.5 ? 'Mend the portal'
     : s.runes < 4 ? 'Hold on: the next rune stone will wake soon' : 'Defend the portal until the time runs out');
-  s.P.forEach((p, i) => { const r = rows[i]; r.i.style.width = (p[4] / r.max) * 100 + '%'; r.r.className = 'mate ' + p[5] + (s.C?.includes(i) ? ' clear' : ''); text(r.n, (W?.i === i ? 'Witch: ' : p[5] === 'safe' ? 'Safe: ' : p[5] === 'down' ? p[10] + 's ' : p[6] ? 'Rune: ' : '') + r.name); });
+  s.P.forEach((p, i) => { const r = rows[i]; r.i.style.width = (W?.i === i ? W.hp : p[4] / r.max) * 100 + '%'; count(r.k, p[13] || 0); count(r.mine, p[13] || 0); r.r.className = 'mate ' + p[5] + (s.C?.includes(i) ? ' clear' : ''); text(r.n, (W?.i === i ? 'Witch: ' : p[5] === 'safe' ? 'Safe: ' : p[5] === 'down' ? p[10] + 's ' : p[6] ? 'Rune: ' : '') + r.name); });
   const hp = P0[4]; $('hp').firstChild.style.width = (hp / me.max) * 100 + '%'; $('hp').className = hp < me.max * 0.3 ? 'low' : ''; text($('hp').lastChild, me.evil ? hp + ' (what they see)' : hp + ' / ' + me.max);
   const cd = (me.cd / (me.cdMax || HEROES[map.cls].special.cd)) * 100; for (const id of ['sp', 'tsp']) { const e = $(id); e.style.setProperty('--p', cd); if (me.cd > 0.05) e.dataset.cd = Math.ceil(me.cd); else delete e.dataset.cd; }
-  const k = me.act || me.hint; const slip = W && P0[5] === 'up' && W.slip[you] > 0; $('prompt').className = k || slip ? 'on' : '';
-  if (slip) { text($('prompt').firstChild, 'Hold on! The portal is pulling you in'); $('prompt').querySelector('b').style.width = W.slip[you] * 100 + '%'; }
-  else if (k) { text($('prompt').firstChild, (mobile ? 'Hold the hand to ' : 'Hold E to ') + (k === 'trace' && me.evil ? 'wipe the trace away' : VERB[k])); $('prompt').querySelector('b').style.width = (k === 'mend' ? s.rep : me.prog * 100) + '%'; }
+  const k = me.act || me.hint; $('prompt').className = k ? 'on' : '';
+  if (k) { text($('prompt').firstChild, (mobile ? 'Hold the hand to ' : 'Hold E to ') + (k === 'trace' && me.evil ? 'wipe the trace away' : VERB[k])); $('prompt').querySelector('b').style.width = (k === 'mend' ? s.rep : me.prog * 100) + '%'; }
+  const hop = duel ? 'roll' : 'jump'; if ($('tjump').dataset.is !== hop) { $('tjump').dataset.is = hop; $('tjump').replaceChildren(icon(hop)); $('tjump').setAttribute('aria-label', duel ? 'Dodge roll' : 'Jump'); }
   $('tuse').classList.toggle('ready', !!k); $('tuse').style.setProperty('--q', k ? (k === 'mend' ? s.rep : me.prog * 100) : 0);
 }
 
@@ -156,14 +168,14 @@ export function offerTick(s) {
   text($('osaid'), said === 2 ? 'The darkness has no use for a ghost.' : said >= 0 ? 'Nobody can see what you chose. Keep a straight face.' : 'Answer within ' + n + (n === 1 ? ' second' : ' seconds') + '. Silence means no.');
 }
 export function chosen(forced) { $('revwhy').textContent = forced ? 'Nobody said yes, so the darkness took you' : 'You said yes, and the darkness chose you'; }
-const HUNTS = [['snare', 'Root them'], ['shades', 'Call shades'], ['blink', 'Rush ahead'], ['seal', 'Shut portal'], ['soar', 'Leap and dive']];
+const HUNTS = [['snare', 'Root them'], ['shades', 'Call shades'], ['blink', 'Rush ahead'], ['nova', 'Dark burst'], ['soar', 'Leap and dive']];
 export function powers(e, use) {
   const box = $('evil');
   if (box.dataset.mode !== 'hunt' || box.hidden || !box.children.length) { box.dataset.mode = 'hunt'; box.hidden = false; arm('claw', 'eye', '#c77dff'); box.replaceChildren(el('p', '', 'Attack: claw. Q: hex'), ...HUNTS.map(([k, name], i) => { const b = el('button'); b.dataset.k = k; b.append(el('span', '', i + 1 + '  ' + name), el('span')); b.onclick = () => use(k); return b; })); }
-  for (const b of box.querySelectorAll('button')) { const cd = e.cd[b.dataset.k] || 0; b.disabled = !!cd || !!e.stun; text(b.lastChild, cd ? String(cd) : ''); }
+  for (const b of box.querySelectorAll('button')) { const cd = e.cd[b.dataset.k] || 0; b.disabled = !!cd || !!e.stun || !!e.busy; text(b.lastChild, cd ? String(cd) : ''); }
 }
 
-const POWERS = [['summon', 'Summon zombies'], ['dark', 'Put out lanterns'], ['curse', 'Curse a rune'], ['fake', 'Play dead'], ['ritual', 'Break the portal']];
+const POWERS = [['summon', 'Summon zombies'], ['dark', 'Lights out'], ['curse', 'Curse a rune'], ['fake', 'Play dead'], ['ritual', 'Break the portal']];
 export function evil(e, use) {
   const box = $('evil');
   if (box.hidden) {
@@ -182,8 +194,28 @@ export function evil(e, use) {
   }
 }
 
+// You are hit: a few drops land on your own screen, on the side the blow came from, and dry away
+let drops = [], dropN = 0;
+export function splash(side) {
+  if (!drops.length) {
+    const art = [0, 1, 2].map((n) => { // three different splashes, drawn once
+      const c = document.createElement('canvas'); c.width = c.height = 200; const g = c.getContext('2d'), q = (k) => { const x = Math.sin((n + 1) * 91.7 + k * 47.3) * 4371; return x - Math.floor(x); }, dot = (x, y, r) => { g.beginPath(); g.arc(100 + x, 100 + y, r, 0, 7); g.fill(); };
+      const G = g.createRadialGradient(100, 100, 6, 100, 100, 96); G.addColorStop(0, 'rgba(112,2,8,.95)'); G.addColorStop(0.45, 'rgba(158,8,16,.9)'); G.addColorStop(1, 'rgba(176,14,22,.55)'); g.fillStyle = G;
+      for (let i = 0; i < 9; i++) { const a = i * 2.4 + n, d = 6 + q(i) * 15; dot(Math.cos(a) * d, Math.sin(a) * d, 9 + q(i + 20) * 9); }
+      for (let i = 0; i < 15; i++) { const a = q(i + 40) * 6.3, d = 36 + q(i + 60) * 55; dot(Math.cos(a) * d, Math.sin(a) * d, 1.5 + q(i + 80) * 5); }
+      return 'url(' + c.toDataURL() + ')';
+    });
+    drops = Array.from({ length: 6 }, (_, i) => { const e = el('i'); e.style.backgroundImage = art[i % 3]; return e; }); $('gore').replaceChildren(...drops);
+  }
+  for (let i = 0; i < 2; i++) {
+    const e = drops[dropN++ % drops.length], a = side + (Math.random() - 0.5) * 1.1, x = 50 + Math.sin(a) * (43 + Math.random() * 6), y = 50 - Math.cos(a) * (40 + Math.random() * 8);
+    e.style.cssText += ';left:' + x + '%;top:' + y + '%;--s:' + (i ? 0.45 + Math.random() * 0.25 : 0.8 + Math.random() * 0.4) + ';--r:' + Math.random() * 360 + 'deg'; e.style.animation = 'none'; void e.offsetWidth; e.style.animation = '';
+  }
+}
+
 export function drawMap(s, world, you, view) {
   const c = $('map'), g = c.getContext('2d'), R = 160, k = R / 116, me = s.P[you], X = (x) => R + x * k, Z = (z) => R + z * k;
+  const blind = !!s.dark && !s.W && !s.me.evil; c.classList.toggle('blind', blind); // lights out: the map smears and forgets the team. The traitor still sees it all
   g.clearRect(0, 0, 320, 320);
   g.fillStyle = 'rgba(120,140,172,.78)'; g.beginPath(); g.arc(R, R, 108 * k, 0, 7); g.fill();
   g.strokeStyle = s.runes >= 4 && s.rep >= tune.portal_need ? '#63e08f' : '#74e0ff'; g.lineWidth = 6; g.beginPath(); g.arc(R, R, 12, 0, 7); g.stroke();
@@ -195,7 +227,7 @@ export function drawMap(s, world, you, view) {
   for (const [, x, z] of s.T || []) if (s.me.evil || Math.hypot(x - view.x, z - view.z) < 45) { g.fillStyle = '#6a1fc0'; g.strokeStyle = '#e2b8ff'; g.lineWidth = 3; g.beginPath(); g.arc(X(x), Z(z), 15, 0, 7); g.fill(); g.stroke(); g.fillStyle = '#fff'; g.fillText('?', X(x), Z(z) + 1); }
   for (const e of s.E) if (e[1] === 'b') { g.fillStyle = '#ff4a3c'; g.strokeStyle = '#fff'; g.lineWidth = 4; g.beginPath(); g.arc(X(e[2]), Z(e[3]), 13, 0, 7); g.fill(); g.stroke(); }
   s.P.forEach((p, i) => {
-    if (p[5] === 'ghost' && me[5] !== 'ghost') return;
+    if ((p[5] === 'ghost' && me[5] !== 'ghost') || (blind && i !== you)) return;
     if (p[5] === 'safe') return; if (s.W?.i === i) { g.fillStyle = '#ff4be0'; g.strokeStyle = '#fff'; g.lineWidth = 4; g.beginPath(); g.arc(X(p[0]), Z(p[2]), 13, 0, 7); g.fill(); g.stroke(); return; }
     const mine = i === you, yaw = mine ? view.yaw : p[3];
     g.save(); g.translate(X(mine ? view.x : p[0]), Z(mine ? view.z : p[2])); g.rotate(-yaw);
@@ -234,7 +266,7 @@ export function end(r, players, you) {
   const evil = r.traitor >= 0 ? players[r.traitor] : null, won = (r.winner === 'heroes') !== (r.traitor === you);
   if (!won) $('end').classList.add('beaten'); $('etitle').textContent = won ? (r.traitor === you ? 'The darkness wins!' : 'You escaped!') : 'You lose';
   const left = r.left >= 0 ? players[r.left].name : '';
-  $('ewhy').textContent = { caught: left + ' was left behind on the island. The others got away.', innocent: left + ' was innocent. The traitor walked through the portal with everyone else.', nobody: 'Nobody was left behind, so the traitor went through the portal with everyone else.', escaped: (r.safe || []).map((i) => (i === you ? 'You' : players[i].name)).join(', ').replace(/, ([^,]*)$/, ' and $1') + ' escaped the witch and left the island.' + (r.verdict === 'innocent' ? ' ' + left + ', who was innocent, had to stay.' : ''), hunted: 'The witch caught the heroes before ' + (r.verdict === 'innocent' ? 'one' : 'two') + ' could get through.' + (r.verdict === 'innocent' ? ' ' + left + ' was innocent.' : ''), destroyed: 'The portal was destroyed. Nobody leaves the island.', unfinished: 'Time ran out before the portal was ready.', dead: 'Every loyal hero has fallen.' }[r.reason];
+  $('ewhy').textContent = { caught: (r.left === you ? 'They caught you and threw you out' : left + ' was the traitor, and the vote threw them out') + ' before the witch could wake. Everyone else walked through the portal.', innocent: left + ' was innocent. The traitor walked through the portal with everyone else.', nobody: 'Nobody was left behind, so the traitor went through the portal with everyone else.', slain: 'The witch is dead. ' + (r.safe || []).map((i) => (i === you ? 'You' : players[i].name)).join(', ').replace(/, ([^,]*)$/, ' and $1') + ' went through the portal and left the island.' + (r.verdict === 'innocent' ? ' ' + left + ', who was innocent, had to stay.' : ''), hunted: 'The witch killed every hero who stood against her.' + (r.verdict === 'innocent' ? ' ' + left + ' was innocent.' : ''), toolate: 'The heroes ran out of time. The portal died, and the witch still stood.' + (r.verdict === 'innocent' ? ' ' + left + ' was innocent.' : ''), destroyed: 'The portal was destroyed. Nobody leaves the island.', unfinished: 'Time ran out before the portal was ready.', dead: 'Every loyal hero has fallen.' }[r.reason];
   $('ewho').textContent = evil ? 'The traitor was ' + evil.name + ' the ' + HEROES[evil.cls].label + '.' : 'Nobody had turned yet.';
   const head = el('tr'); for (const h of ['Hero', 'Kills', 'Runes', 'Mended', 'Revives', 'Downs', 'Voted for']) head.append(el('th', '', h));
   $('estats').replaceChildren(head, ...players.map((p, i) => { const t = el('tr', i === r.traitor ? 'evil' : ''), q = r.stats[i], x = r.votes[i]; for (const c of [p.name, q.kills, q.runes, q.mend + '%', q.revives, q.down, x === null ? '-' : x < 0 ? 'nobody' : players[x].name]) t.append(el('td', '', String(c))); t.firstChild.prepend(face(p.cls)); return t; }));

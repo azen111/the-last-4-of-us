@@ -17,7 +17,7 @@ export class Film {
   /** kind: rally, won or lost. o: { cast, traitor, left, reason, at (seconds already gone) } */
   constructor(view, kind, o) {
     const { at: gone = 0, ...rest } = o; // at() is also a method here
-    Object.assign(this, { view, kind, ...rest, t: gone, len: LEN[kind], gloom: 0, done: new Set(), sounds: [], focus: { ...spot(9), y: view.floor(...Object.values(spot(9))) }, eye: new THREE.Vector3(), look: new THREE.Vector3() });
+    Object.assign(this, { view, kind, ...rest, t: gone, late: gone > 0, len: LEN[kind], gloom: 0, done: new Set(), sounds: [], focus: { ...spot(9), y: view.floor(...Object.values(spot(9))) }, eye: new THREE.Vector3(), look: new THREE.Vector3() });
     this.loyal = this.cast.map((_, i) => i).filter((i) => i !== this.traitor && (kind !== 'won' || !this.safe?.length || this.safe.includes(i)) && (kind !== 'turn' || i !== this.left));
     this.poses = {};
   }
@@ -99,9 +99,9 @@ export class Film {
   // After the vote: whoever they picked, the traitor laughs and changes, and then the hunt begins
   turn(f, t, dt) {
     const T = this.cast[this.traitor].name, L = this.left >= 0 ? this.cast[this.left].name : '', me = this.traitor === this.you;
-    this.once('verdict', 0.1, () => this.onText?.(this.verdict === 'caught' ? (me ? 'They caught you.' : 'You were right. It was ' + T + '.') : this.verdict === 'innocent' ? (this.left === this.you ? 'You were innocent.' : L + ' was innocent.') : 'Nobody was picked.'));
-    this.once('mask', 2.5, () => this.onText?.(me ? 'Now show them what you are.' : this.verdict === 'caught' ? 'But it is not over.' : 'It was ' + T + '!', true));
-    this.once('run', 5.2, () => this.onText?.(me ? 'HUNT THEM' : 'RUN', true));
+    this.once('verdict', 0.1, () => this.onText?.(this.verdict === 'innocent' ? (this.left === this.you ? 'You were innocent.' : L + ' was innocent.') : 'Nobody was picked.'));
+    this.once('mask', 2.5, () => this.onText?.(me ? 'Now show them what you are.' : 'It was ' + T + '!', true));
+    this.once('run', 5.2, () => this.onText?.(me ? 'KILL THEM ALL' : 'FIGHT HER', true));
     this.lost(f, t, dt);
   }
 
@@ -134,7 +134,7 @@ export class Film {
     }
     for (const [i, s] of [4.4, 6.1, 8.3, 11.5, 15.2, 19].entries()) this.once('bolt' + i, s, () => { v.bolt = 1.1; this.hear('thunder'); });
     this.focus = { ...spot(8), y: v.floor(spot(8).x, spot(8).z) };
-    const push = over(t, 0, CHANGE), pull = over(t, CHANGE, CHANGE + 1.9), drift = Math.max(0, t - CHANGE), sway = Math.sin(drift * 0.24) * 1.1;
+    const push = over(t, 0, CHANGE), pull = this.late ? 1 : over(t, CHANGE, CHANGE + 1.9), drift = Math.max(0, t - CHANGE), sway = Math.sin(drift * 0.24) * 1.1;
     this.shot(this.at(lerp(14.6, 11.9, push) + pull * 3.9, lerp(2.3, 0.7, push) + pull * 0.9 + sway * pull, lerp(1.9, 1.15, push) - pull * 0.5), this.at(5.7, 0, lerp(1.4, 2.1, push) + pull * 1.35), 45 + pull * 3);
   }
 }

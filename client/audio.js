@@ -32,6 +32,7 @@ function hiss(freq, len, vol = 0.2, type = 'bandpass', delay = 0) {
 export const play = {
   bolt: (v) => tone(880, 330, 0.18, 'triangle', 0.13 * v), arrow: (v) => { hiss(2600, 0.1, 0.16 * v); tone(300, 180, 0.07, 'triangle', 0.1 * v); },
   pierce: (v) => { tone(1300, 260, 0.35, 'sawtooth', 0.09 * v); hiss(3000, 0.25, 0.16 * v); }, swing: (v) => hiss(900, 0.14, 0.24 * v),
+  gore: (v) => { hiss(520, 0.11, 0.34 * v, 'lowpass'); hiss(1500, 0.07, 0.12 * v, 'bandpass', 0.03); tone(150, 60, 0.09, 'sine', 0.13 * v); }, roll: (v) => { hiss(700, 0.26, 0.26 * v); hiss(320, 0.16, 0.24 * v, 'lowpass', 0.16); },
   hit: (v) => { tone(190, 70, 0.1, 'square', 0.07 * v); hiss(500, 0.07, 0.18 * v, 'lowpass'); }, die: (v) => { tone(150, 45, 0.4, 'sawtooth', 0.08 * v); hiss(400, 0.25, 0.15 * v, 'lowpass'); },
   blast: (v) => { tone(130, 32, 0.7, 'sine', 0.45 * v); hiss(700, 0.6, 0.35 * v, 'lowpass'); }, spin: (v) => { hiss(700, 0.45, 0.35 * v); tone(220, 90, 0.4, 'triangle', 0.15 * v); },
   shield: (v) => { tone(260, 520, 0.35, 'triangle', 0.2 * v); tone(390, 780, 0.35, 'sine', 0.12 * v); }, block: (v) => tone(900, 600, 0.12, 'square', 0.08 * v),

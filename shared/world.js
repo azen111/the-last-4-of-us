@@ -102,9 +102,10 @@ export function collide(o, rad, world) {
 }
 export const blocked = (x, z, world) => world.near(x, z).some((c) => c.r > 0.4 && (x - c.x) ** 2 + (z - c.z) ** 2 < c.r * c.r);
 
-// The open portal's light burns the witch: she cannot come nearer than this.
-export const WARD_R = 11;
-export function ward(p) { const d = Math.hypot(p.x, p.z) || 0.01; if (d < WARD_R) { p.x *= WARD_R / d; p.z *= WARD_R / d; p.y = Math.max(p.y, height(p.x, p.z)); } }
+
+// While the witch lives the sealed gate throws everyone back, so the duel is fought out in the open snow round it.
+export const SEAL_R = 10;
+export function sealed(p) { const d = Math.hypot(p.x, p.z) || 0.01; if (d < SEAL_R) { p.x *= SEAL_R / d; p.z *= SEAL_R / d; p.y = Math.max(p.y, height(p.x, p.z)); } }
 
 // One movement step. The browser runs this ahead of the server for the player's own hero, so
 // both must run exactly the same code. yaw 0 looks toward -z.
@@ -131,6 +132,21 @@ export function stepBody(p, inp, speed, world, ghost) {
     p.y += p.vy * STEP;
     if (p.y <= g) { p.y = g; p.vy = 0; p.ground = true; }
   }
+}
+
+// A hero in the duel with the witch: the jump becomes a roll. rt: seconds of it left · rx, rz: its speed · puff: how many
+// rolls are left · jh: the button is still held from the last one. K is WITCH.roll. The server decides what a roll saves them from.
+export const legs = () => ({ rt: 0, rx: 0, rz: 0, puff: 3, jh: 0 });
+export function duelBody(p, inp, speed, world, K) {
+  p.puff = Math.min(K.max, p.puff + STEP / K.back);
+  if (p.rt > 0) p.rt -= STEP;
+  else if (inp.jump && !p.jh && p.puff >= 1 && speed > 0) {
+    const go = Math.hypot(inp.mx, inp.mz), mx = go < 0.1 ? 0 : inp.mx / go, mz = go < 0.1 ? -1 : inp.mz / go, s = Math.sin(inp.yaw), c = Math.cos(inp.yaw); // standing still, they roll backwards
+    p.rx = (mx * c - mz * s) * K.speed; p.rz = (-mx * s - mz * c) * K.speed; p.rt = K.len; p.puff -= 1;
+  }
+  p.jh = inp.jump ? 1 : 0;
+  if (p.rt > 0) { p.x += p.rx * STEP; p.z += p.rz * STEP; stepBody(p, { mx: 0, mz: 0, yaw: inp.yaw, jump: false }, 0, world, false); }
+  else stepBody(p, { mx: inp.mx, mz: inp.mz, yaw: inp.yaw, jump: false }, speed, world, false);
 }
 
 // The witch flies. She gathers speed and leans into turns instead of stopping dead, slips through trees and gravestones,

@@ -176,42 +176,53 @@ function around(p, goal, o, wide) {
   const s = off > 0 ? 1 : -1, push = wide - Math.abs(off) + 3; // away from the side it stands on
   return { x: o.x - (gz / d) * s * push, z: o.z + (gx / d) * s * push };
 }
+const GATE = { x: 0, z: 0 }, round = (p, to) => (Math.hypot(p.x, p.z) < 16 ? around(p, to, GATE, 11) : to); // the sealed gate is in the way
+const turnTo = (p, q) => { const a = Math.atan2(-(q.x - p.x), -(q.z - p.z)) - p.yaw; return Math.abs(Math.atan2(Math.sin(a), Math.cos(a))); };
 export function botHunt(m, p) {
-  const h = m.hunt, w = h.w, a = p.ai, left = m.huntEnds - m.t, up = m.runners.filter((q) => q.st === 'up');
+  const h = m.hunt, w = h.w, a = p.ai, up = m.runners.filter((q) => q.st === 'up');
   if (p === w) {
     if (h.stun > 0 || !up.length) return steer(p, null, 0, up[0]);
     a.t = (a.t || 0) - STEP;
-    if (a.t <= 0 || a.prey?.st !== 'up') { a.t = 1.2; const late = left < tune.hunt_open + 3; a.prey = [...up].sort((x, y) => (dist(x, w) + (late ? Math.hypot(x.x, x.z) : x.hp * 0.1)) - (dist(y, w) + (late ? Math.hypot(y.x, y.z) : y.hp * 0.1)))[0]; }
-    const q = a.prey, d = dist(p, q), facing = Math.abs(Math.atan2(Math.sin(p.yaw - Math.atan2(-(q.x - p.x), -(q.z - p.z))), Math.cos(p.yaw - Math.atan2(-(q.x - p.x), -(q.z - p.z))))) < 0.3;
-    if (d < 11 && m.rand() < STEP * 1.5) m.power(p.i, 'snare');
-    if (d < 25 && m.rand() < STEP) m.power(p.i, 'shades');
-    if (h.open && h.shut <= 0 && up.some((q) => q.slip > WITCH.hold * 0.45 && dist(p, q) > 3.5) && m.rand() < STEP * 5) m.power(p.i, 'seal');
-    if (d > 7 && d < 15 && facing && m.rand() < STEP * 2) m.power(p.i, 'blink');
+    const helper = up.find((q) => q.act === 'revive' || q.act === 'drink'); // she punishes whoever kneels or drinks
+    if (a.t <= 0 || a.prey?.st !== 'up') { a.t = 2.2; a.prey = helper && dist(helper, w) < 22 ? helper : [...up].sort((x, y) => dist(x, w) + x.hp * 0.08 - dist(y, w) - y.hp * 0.08)[0]; }
+    const q = a.prey, d = dist(p, q), facing = turnTo(p, q) < 0.35, close = up.filter((x) => dist(x, w) < WITCH.nova.r - 1.5).length;
+    if (close >= Math.min(2, up.length) && m.rand() < STEP * 0.8) m.power(p.i, 'nova');
+    if (d < 6 && m.rand() < STEP * 0.7) m.power(p.i, 'snare');
+    if (d < 25 && m.rand() < STEP * 0.5) m.power(p.i, 'shades');
+    if (d > 8 && d < 17 && facing && m.rand() < STEP * 1.6) m.power(p.i, 'blink');
     const vx = (q.x - (a.sx ?? q.x)) / STEP, vz = (q.z - (a.sz ?? q.z)) / STEP, ahead = a.who === q.i && Math.hypot(vx, vz) < 14 ? Math.min(0.7, d / 16) : 0; a.sx = q.x; a.sz = q.z; a.who = q.i;
     a.vx = (a.vx || 0) + (vx * (ahead > 0) - (a.vx || 0)) * 0.15; a.vz = (a.vz || 0) + (vz * (ahead > 0) - (a.vz || 0)) * 0.15; // cut them off instead of trailing behind
     let to = { x: q.x + a.vx * ahead, z: q.z + a.vz * ahead }; const rock = m.world.near(p.x, p.z).find((o) => o.r > WITCH.fly.slip && dist(o, p) < o.r + 4); if (rock && d > 4) to = around(p, to, rock, rock.r + 1.2);
-    const leap = p.soar <= 0 && d > 5 && d < 11 && facing && m.rand() < STEP * 1.2 ? 1 : 0;
-    return steer(p, to, d < 3 ? 2.4 : 0.5, q, leap | (d < WITCH.claw.reach + 0.8 ? ATTACK : d < 24 && d > 6 && m.rand() < 0.1 ? SPECIAL : 0));
+    const leap = p.soar <= 0 && d > 5 && d < 11 && facing && m.rand() < STEP * 0.9 ? 1 : 0;
+    return steer(p, round(p, to), d < 3 ? 2.4 : 0.5, q, leap | (d < WITCH.claw.reach + 1.6 ? ATTACK : d < 24 && d > 6 && m.rand() < 0.1 ? SPECIAL : 0));
   }
   if (p.st !== 'up') return { mx: 0, mz: 0, yaw: p.yaw, b: 0 };
-  const d = dist(p, w), awake = h.stun < 0.5, blow = m.blows.find((b) => dist(p, b) < b.r + 0.6 && b.t < 0.7);
-  if (blow && (p.i + Math.floor(m.t / 5)) % 3) return steer(p, { x: p.x * 2 - blow.x + 0.01, z: p.z * 2 - blow.z }, 0, null);
-  const go = left < tune.hunt_open + Math.hypot(p.x, p.z) / p.h.speed - 1.5 || Math.hypot(p.x, p.z) > h.storm - 4;
-  const down = near(m.runners.filter((q) => q.st === 'down'), p, 26);
-  if (down && (dist(down, w) > 12 || !awake) && left > 9) return dist(p, down) < 2.4 ? steer(p, null, 0, down, INTERACT) : steer(p, down, 1.6, null);
-  const foe = near(m.enemies, p, 5);
-  if (foe && d > 9) return fight(m, p, foe);
-  if (!awake && d < 22 && !go) return fight(m, p, w);
-  if (go) { // into the light, and once there, stand and fight her off together
-    const home = Math.hypot(p.x, p.z), b = d < 7 && p.spCd <= 0 ? SPECIAL : d < (p.h.attack.type === 'shot' ? 20 : p.h.attack.reach + 0.6) ? ATTACK : 0, wait = h.open || home > 26 ? 0 : 1;
-    if (home < 4) return steer(p, null, 0, b ? w : null, b);
-    if (wait && d < 12 && awake) return steer(p, { x: p.x + (p.x - w.x), z: p.z + (p.z - w.z) }, 0, b ? w : null, b); // not open yet: keep off her
-    return steer(p, awake && d > 5 ? around(p, PORTAL, w, 9) : PORTAL, 0.5, b ? w : null, b);
+  const d = dist(p, w), dazed = h.stun > 0.35, shot = p.h.attack.type === 'shot', away = { x: p.x * 2 - w.x, z: p.z * 2 - w.z }, home = Math.hypot(p.x, p.z);
+  const clear = (at) => (Math.hypot(at.x, at.z) > h.storm - 3 ? { x: at.x * 0.3 - (at.z - p.z), z: at.z * 0.3 + (at.x - p.x) } : at); // never backwards into the storm
+  const roll = (at) => { a.rollT = 0.2; return { ...steer(p, clear(at), 0, null), b: p.jh ? 0 : 1 }; };
+  // They see a blow coming, and get it right about as often as a person does: decided once for each blow
+  const c = h.claw; if (c && a.saw !== h.swungAt) { a.saw = h.swungAt; a.will = m.rand() < tune.hunt_bot; a.late = 0.08 + m.rand() * 0.16; }
+  if (c && a.will && c.t < a.late + 0.06 && d < WITCH.claw.reach + 2.2 && p.puff >= 1 && !(p.shield > 0)) { a.will = false; const s = p.i % 2 ? 1 : -1; return roll({ x: p.x + (p.x - w.x) * 0.4 - (p.z - w.z) * s, z: p.z + (p.z - w.z) * 0.4 + (p.x - w.x) * s }); }
+  const blow = [...m.blows, ...h.traps.map((o) => ({ ...o, r: WITCH.snare.radius }))].filter((b) => dist(p, b) < b.r + 0.7 && b.t < 1).sort((x, y) => x.t - y.t)[0];
+  if (blow) {
+    if (a.felt !== Math.round((m.t + blow.t) * 10)) { a.felt = Math.round((m.t + blow.t) * 10); a.heed = m.rand() < tune.hunt_bot + 0.2; }
+    if (a.heed) { const out = { x: p.x * 2 - blow.x + 0.01, z: p.z * 2 - blow.z }; return blow.t < 0.3 && p.puff >= 1 ? roll(out) : steer(p, clear(out), 0, null); }
   }
-  if (d < 10) { // run, sideways as much as away, and never into the sea
-    const s = p.i % 2 ? 1 : -1, dx = (p.x - w.x) / d, dz = (p.z - w.z) / d, out = Math.hypot(p.x, p.z) > 80 ? 0.9 : 0;
-    const at = { x: p.x + (dx - dz * s * 0.6 - (p.x / 100) * out * 2) * 10, z: p.z + (dz + dx * s * 0.6 - (p.z / 100) * out * 2) * 10 };
-    return steer(p, at, 0, p.spCd <= 0 ? w : null, p.spCd <= 0 ? SPECIAL : 0);
+  if (home > h.storm - 2) return steer(p, PORTAL, 13, d < 20 ? w : null, shot && d < 20 ? ATTACK : 0);
+  const busy = dazed || d > 9 || (near(up, w) !== p && d > 6);
+  if (p.act === 'drink' && d > 4) return steer(p, d < 12 ? clear(away) : null, 0, null, INTERACT);
+  if (p.hp < p.max * 0.5 && p.flask > 0 && busy && d > 6) return steer(p, clear(away), 0, null, INTERACT);
+  const down = near(m.runners.filter((q) => q.st === 'down'), p, 40);
+  if (down && (dazed || dist(down, w) > 7 || p.act === 'revive') && (up.length < 2 || near(up, down) === p)) return dist(p, down) < 2.4 ? steer(p, null, 0, down, INTERACT) : steer(p, round(p, down), 1.6, null);
+  if (p.cls === 'healer' && p.spCd <= 0 && up.some((q) => q.hp < q.max * 0.65 && dist(p, q) < 8)) return steer(p, null, 0, null, SPECIAL);
+  const foe = near(m.enemies, p, 5); if (foe && d > 7) return fight(m, p, foe);
+  const strong = p.spCd <= 0 && p.cls !== 'healer' && (p.cls === 'knight' ? !!c && d < 7 : d < (shot || p.cls === 'brute' ? 14 : p.cls === 'assassin' ? 7 : 4.6)) ? SPECIAL : 0;
+  if (shot) { // keep a stone's throw away, circle, and shoot
+    const s = p.i % 2 ? 1 : -1; if (d < 9 && !dazed) return steer(p, clear({ x: p.x + (p.x - w.x) - (p.z - w.z) * s * 0.7, z: p.z + (p.z - w.z) + (p.x - w.x) * s * 0.7 }), 0, w, d > 5 ? ATTACK | strong : strong);
+    return steer(p, d > 17 ? w : { x: p.x - (p.z - w.z) * s, z: p.z + (p.x - w.x) * s }, 0, w, ATTACK | strong);
   }
-  return d < 26 && p.h.attack.type === 'shot' ? steer(p, null, 0, w, ATTACK) : d < 18 ? fight(m, p, w) : steer(p, up.find((q) => q !== p), 6, w);
+  const reach = p.h.attack.reach, open = dazed || h.nova === null && (w.atkCd > 0.75 || h.swipe === 2 || (p.i + Math.floor(m.t / 3)) % 3); // step in after her third blow, or now and then on a dare
+  if (p.hp < p.max * 0.35 && p.flask <= 0 && !dazed && d < 8) return steer(p, clear(away), 0, null);
+  if (!open && d < 8) return steer(p, clear(away), 0, w);
+  return steer(p, d > 4 ? round(p, w) : w, reach * 0.75, w, (d < reach + 0.7 ? ATTACK : 0) | strong);
 }
