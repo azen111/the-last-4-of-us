@@ -31,6 +31,17 @@ const P = {
   gate: '<path fill-rule="evenodd" d="M12 1.500c5 0 8.500 4.500 8.500 10.500S17 22.500 12 22.500 3.500 18 3.500 12 7 1.500 12 1.500zm0 3C9 4.500 6.500 7.500 6.500 12S9 19.500 12 19.500s5.500-3 5.500-7.500S15 4.500 12 4.500z"/><path d="M12 7c1.800 1.500 2.800 3 2.800 5s-1 3.500-2.800 5c-1.800-1.500-2.800-3-2.800-5s1-3.500 2.800-5z"/>',
   alert: '<path d="M10 2h4l-.8 12h-2.400z"/><circle cx="12" cy="19" r="2.600"/>', tickm: '<path d="M3 12.500l3-3 4 4L18.500 5l3 3L10 19.500z"/>', eye: '<path fill-rule="evenodd" d="M12 5c5 0 9 3.500 11 7-2 3.500-6 7-11 7S3 15.500 1 12c2-3.500 6-7 11-7zm0 2.800a4.200 4.200 0 100 8.400 4.200 4.200 0 000-8.400z"/><circle cx="12" cy="12" r="2.200"/>',
   who: '<circle cx="12" cy="7.500" r="5.500"/><path d="M1.500 24c0-6 4.500-9.500 10.500-9.500S22.500 18 22.500 24z"/>', bot: '<path fill-rule="evenodd" d="M11 1h2v3h5a3 3 0 013 3v9a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h5zM8.500 8.500a2 2 0 100 4 2 2 0 000-4zm7 0a2 2 0 100 4 2 2 0 000-4zM8 14.500V16h8v-1.500z"/><path d="M6 20.500h12V24H6z"/>',
+  gem: '<path d="M7 2h10l5 7-10 13L2 9z"/><path d="M8.500 9L12 18l3.500-9zM8.500 4L6 7.500h3zM15.500 4L18 7.500h-3z" fill="#fff"/>',
+  summon: '<path d="M7 22v-6L3.500 11.500 5 10l3 2.500V4.500a1.300 1.300 0 012.600 0V10h.7V2.800a1.300 1.300 0 012.600 0V10h.7V4.500a1.300 1.300 0 012.600 0V13l1.800-2 1.500 1.200L17 17v5z"/><path d="M1 21.500h22V24H1z"/>',
+  dark: '<path d="M15 1.500A10.500 10.500 0 1022.500 16 9 9 0 0115 1.500z"/><path d="M18.500 4l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/>',
+  curse: '<path d="M5 2h14l2 5v15H3V7z"/><path d="M8 7l8 9.500M16 7l-8 9.500" stroke="#fff" stroke-width="2.600" stroke-linecap="round"/>',
+  fake: '<circle cx="4.500" cy="15" r="3.500"/><path d="M9 12.500h9c3 0 5 2 5 5v1.500H9z"/><path d="M12 3h6v1.800l-3.500 3.400H18V10h-6.300V8.200L15.200 4.800H12zM19 1h4v1.300l-2.200 2.200H23V6h-4.200V4.700L21 2.500h-2z"/>',
+  ritual: '<path fill-rule="evenodd" d="M12 1.500c5 0 8.500 4.500 8.500 10.500S17 22.500 12 22.500 3.500 18 3.500 12 7 1.500 12 1.500zm0 3.500c-3 0-5 3-5 7s2 7 5 7 5-3 5-7-2-7-5-7z"/><path d="M14 0l-4.500 8 3.500 1.500L9 16l1.800 1.200L9 24l7-9-3-2 3.500-5L13 6l3-6z" fill="#fff"/>',
+  snare: '<path d="M12 22c-1-5-6-4-7-9-.6-3 2-5 2-8 2 2 1 5 1.500 7 .8 2.500 2.500 2 2.500-1S9.500 6 12 1.500C14.500 6 13 8 13 11s1.700 3.500 2.500 1c.5-2-.5-5 1.500-7 0 3 2.600 5 2 8-1 5-6 4-7 9z"/>',
+  shades: '<path fill-rule="evenodd" d="M12 1.500c4.700 0 7.500 3.500 7.500 8V22l-2.500-2-2.500 2-2.500-2-2.500 2L7 20l-2.500 2V9.500c0-4.500 2.800-8 7.500-8zM9 8a1.800 2.200 0 100 4.400A1.800 2.200 0 009 8zm6 0a1.800 2.200 0 100 4.400A1.800 2.200 0 0015 8z"/>',
+  blink: '<path d="M10 3l12 9-12 9v-5.500H7v-7h3z"/><path d="M1 8.500h4V10H1zM0 11.300h5v1.500H0zM1 14h4v1.500H1z"/>',
+  nova: '<path d="M12 0l2.300 6.500L20 3l-2.500 6 6.500 3-6.500 3L20 21l-5.700-3.500L12 24l-2.300-6.500L4 21l2.500-6L0 12l6.500-3L4 3l5.700 3.500z"/><circle cx="12" cy="12" r="3" fill="#fff"/>',
+  reap: '<path d="M8 22.500L17 5l2 1-9 17.500z"/><path d="M19.500 6.500C14 1 6 1.500 1.500 9 7 5.500 13 6 18 9.500z"/>',
   chat: '<path d="M3 4h18v12H11l-5 5v-5H3z"/>', sound: '<path d="M3 9h4l6-5v16l-6-5H3z"/><path d="M16 8c2 2 2 6 0 8M18.500 5.500c4 4 4 9 0 13" fill="none" stroke="currentColor" stroke-width="2"/>', mute: '<path d="M3 9h4l6-5v16l-6-5H3z"/><path d="M16 9l6 6M22 9l-6 6" stroke="currentColor" stroke-width="2"/>', full: '<path d="M3 3h7v3H6v4H3zM14 3h7v7h-3V6h-4zM3 14h3v4h4v3H3zM18 14h3v7h-7v-3h4z"/>', menu: '<path d="M3 5h18v3H3zM3 10.500h18v3H3zM3 16h18v3H3z"/>',
 };
 const ATTACK = { wizard: 'staff', knight: 'sword', warrior: 'warrior', archer: 'bow', healer: 'sun', assassin: 'assassin', brute: 'brute' }, SPECIAL = { wizard: 'flame', knight: 'knight', warrior: 'spin', archer: 'pierce', healer: 'heart', assassin: 'dash', brute: 'hurl' };
@@ -141,7 +152,7 @@ const tally = () => { const k = el('em', 'kills'); k.append(icon('skull', '#1015
 const count = (k, n) => { if (!k || k.lastChild.textContent === String(n)) return; k.lastChild.textContent = n; k.style.animation = 'none'; void k.offsetWidth; k.style.animation = ''; };
 export function setup(players, you) {
   const cls = players[you].cls, c = HERO_COLOR[cls];
-  rows = players.map((p) => { const r = el('div', 'mate'), d = el('div'), n = el('b', '', p.name), k = tally(), top = el('span'), u = el('u'), i = el('i'); r.style.setProperty('--c', HERO_COLOR[p.cls]); u.append(i); top.append(n, k); d.append(top, u); r.append(face(p.cls), d); return { r, i, n, k, name: p.name, max: HEROES[p.cls].hp }; });
+  rows = players.map((p) => { const r = el('div', 'mate'), d = el('div'), n = el('b', '', p.name), k = tally(), top = el('span'), u = el('u'), i = el('i'), t = el('b'); r.style.setProperty('--c', HERO_COLOR[p.cls]); u.append(i, t); top.append(n, k); d.append(top, u); r.append(face(p.cls), d); return { r, i, t, n, k, name: p.name, max: HEROES[p.cls].hp }; });
   $('team').replaceChildren(...rows.filter((_, i) => i !== you).map((x) => x.r));
   { const n = el('b', '', players[you].name), k = tally(); $('mine').replaceChildren(n, k); rows[you].mine = k; } // your own name and kills, over your health
   $('tjump').replaceChildren(icon('jump')); $('duel').replaceChildren(...[0, 1, 2].map(() => { const e = el('u'); e.append(icon('roll')); return e; }), icon('flask'), el('b', '', '0'));
@@ -150,7 +161,7 @@ export function setup(players, you) {
   arm(ATTACK[cls], SPECIAL[cls], c); quiet();
   $('spname').textContent = keyName('special') + '  ' + HEROES[cls].special.name;
   for (const id of ['log', 'vlog', 'toasts']) $(id).replaceChildren();
-  $('evil').hidden = $('offer').hidden = true; $('evil').replaceChildren(); $('task').textContent = ''; $('hud').classList.remove('hunt', 'witch', 'rage', 'duel'); $('boss').classList.remove('open'); $('boss').querySelector('span').textContent = 'The Grave King'; $('vig').style.opacity = 0; $('map').classList.remove('large');
+  $('evil').hidden = $('offer').hidden = true; $('evil').replaceChildren(); $('evil').dataset.mode = ''; $('task').textContent = ''; $('hud').classList.remove('hunt', 'witch', 'rage', 'duel'); $('boss').classList.remove('open'); $('boss').querySelector('span').textContent = 'The Grave King'; $('vig').style.opacity = 0; $('map').classList.remove('large');
 }
 const mmss = (s) => { s = Math.ceil(s); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
 const VERB = { finish: 'finish her', devour: 'devour their soul', revive: 'revive', drink: 'drink and heal', crystal: 'take the dark crystal', place: 'set the rune stone', mend: 'mend the portal', rune: 'pick up the rune stone', search: 'cleanse the shrine', trace: 'read the dark trace', leave: 'leave the rune here (secret)', kneel: 'kneel at the shrine (secret)', scratch: 'scratch a false trace (secret)' };
@@ -179,7 +190,7 @@ export function update(s, you, mobile, map) {
     : carrying ? 'Carry the rune stone to the portal' : s.L.length ? 'A rune stone is lying on the ground'
     : looking > 0 ? 'Search the shrines for a rune stone' : s.rep < s.runes * 25 - 0.5 ? 'Mend the portal'
     : s.runes < 4 ? 'Hold on: the next rune stone will wake soon' : 'Defend the portal until the time runs out');
-  s.P.forEach((p, i) => { const r = rows[i]; r.i.style.width = (W?.i === i ? W.hp : p[4] / r.max) * 100 + '%'; count(r.k, p[13] || 0); count(r.mine, p[13] || 0); r.r.className = 'mate ' + p[5] + (s.C?.includes(i) ? ' clear' : ''); text(r.n, (W?.i === i ? 'Witch: ' : p[5] === 'safe' ? 'Safe: ' : p[5] === 'down' ? p[10] + 's ' : p[6] ? 'Rune: ' : '') + r.name); });
+  s.P.forEach((p, i) => { const r = rows[i]; r.i.style.width = (W?.i === i ? W.hp : p[4] / r.max) * 100 + '%'; text(r.t, p[5] === 'up' && W?.i !== i ? String(Math.ceil(p[4])) : ''); count(r.k, p[13] || 0); count(r.mine, p[13] || 0); r.r.className = 'mate ' + p[5] + (s.C?.includes(i) ? ' clear' : ''); text(r.n, (W?.i === i ? 'Witch: ' : p[5] === 'safe' ? 'Safe: ' : p[5] === 'down' ? p[10] + 's ' : p[6] ? 'Rune: ' : '') + r.name); });
   const hp = P0[4]; $('hp').firstChild.style.width = (hp / me.max) * 100 + '%'; $('hp').className = hp < me.max * 0.3 ? 'low' : ''; text($('hp').lastChild, me.evil ? hp + ' (what they see)' : hp + ' / ' + me.max);
   const cd = (me.cd / (me.cdMax || HEROES[map.cls].special.cd)) * 100; for (const id of ['sp', 'tsp']) { const e = $(id); e.style.setProperty('--p', cd); if (me.cd > 0.05) e.dataset.cd = Math.ceil(me.cd); else delete e.dataset.cd; }
   const k = me.act || me.hint; $('prompt').className = k ? 'on' : '';
@@ -199,29 +210,36 @@ export function offerTick(s) {
   text($('osaid'), said === 2 ? 'The darkness has no use for a ghost.' : said >= 0 ? 'Nobody can see what you chose. Keep a straight face.' : 'Answer within ' + n + (n === 1 ? ' second' : ' seconds') + '. Silence means no.');
 }
 export function chosen(forced) { $('revwhy').textContent = forced ? 'Nobody said yes, so the darkness took you' : 'You said yes, and the darkness chose you'; }
-const HUNTS = [['snare', 'Root them'], ['shades', 'Call shades'], ['blink', 'Rush ahead'], ['nova', 'Dark burst'], ['reap', 'Scythe']];
-export function powers(e, use) {
-  const box = $('evil');
-  if (box.dataset.mode !== 'hunt' || box.hidden || !box.children.length) { box.dataset.mode = 'hunt'; box.hidden = false; arm('claw', 'eye', '#c77dff'); box.replaceChildren(el('p', '', 'Attack: claw. Jump: leap and dive'), ...HUNTS.map(([k, name], i) => { const b = el('button'); b.dataset.k = k; b.append(el('span', '', i + 1 + '  ' + name), el('span')); b.onclick = () => use(k); return b; })); }
-  for (const b of box.querySelectorAll('button')) { const cd = e.cd[b.dataset.k] || 0; const up = b.dataset.k === 'reap' && !!e.reap; b.disabled = !up && (!!cd || !!e.stun || !!e.busy); b.className = up ? 'hot' : ''; text(b.lastChild, up ? 'strike!' : cd ? String(cd) : ''); }
+// Dark powers: small round buttons with their key, what they do in a word, and the seconds until they are back
+const HUNTS = [['snare', 'Root', 'Roots every hero close to you'], ['shades', 'Shades', 'Calls two shades'], ['blink', 'Rush', 'Rushes at the hero you face'], ['nova', 'Burst', 'A burst all around you'], ['reap', 'Scythe', 'Raise it, then press again to strike']];
+const POWERS = [['summon', 'Zombies', 'Raises zombies around you'], ['dark', 'Dark', 'Lights out: they lose the map'], ['curse', 'Curse', 'Sends a rune stone back to a shrine'], ['fake', 'Play dead', 'Lie down as if you had fallen'], ['ritual', 'Break', 'Breaks the portal']];
+function dial(box, mode, list, use, head) {
+  if (box.dataset.mode === mode && !box.hidden && box.children.length) return; box.dataset.mode = mode; box.hidden = false;
+  box.replaceChildren(...head, ...list.map(([k, name, what], i) => {
+    const b = el('button'); b.dataset.k = k; b.title = what; b.setAttribute('aria-label', name + ': ' + what); const r = el('span'); r.append(icon(k, '#2a0d4a')); b.append(r, el('kbd', '', i + 1), el('em', '', name), el('b'));
+    b.onclick = () => { if (b.classList.contains('off')) toast(b.dataset.why || what, 'evil', 2.4); else use(k); }; return b;
+  }));
 }
-
-const POWERS = [['summon', 'Summon zombies'], ['dark', 'Lights out'], ['curse', 'Curse a rune'], ['fake', 'Play dead'], ['ritual', 'Break the portal']];
+const most = {};
+function dialled(b, { cd = 0, off = false, hot = false, note = '', why = '' }) { // note: a small mark in the corner
+  const k = b.dataset.k; most[k] = cd ? Math.max(most[k] || 0, cd) : 0; b.className = (hot ? 'hot ' : '') + (off || cd ? 'off' : ''); b.dataset.why = cd ? 'Back in ' + cd + (cd === 1 ? ' second.' : ' seconds.') : why;
+  b.firstChild.style.setProperty('--p', cd ? (cd / most[k]) * 100 : 0); if (cd) b.firstChild.dataset.cd = cd; else delete b.firstChild.dataset.cd; text(b.lastChild, note);
+}
+export function powers(e, use) {
+  const box = $('evil'); if (box.dataset.mode !== 'hunt') arm('claw', 'eye', '#c77dff'); dial(box, 'hunt', HUNTS, use, []);
+  for (const b of box.querySelectorAll('button')) { const up = b.dataset.k === 'reap' && !!e.reap; dialled(b, { cd: up ? 0 : e.cd[b.dataset.k] || 0, off: !up && (!!e.stun || !!e.busy), hot: up, note: up ? '!' : '' }); }
+}
 export function evil(e, use) {
-  const box = $('evil');
-  if (box.hidden) {
-    box.hidden = false; box.dataset.mode = 'evil';
-    box.append(el('p', '', ''), ...POWERS.map(([k, name], i) => { const b = el('button'); b.dataset.k = k; b.append(el('span', '', i + 1 + '  ' + name), el('span')); b.onclick = () => use(k); return b; }));
-    $('vig').style.setProperty('--v', 'rgba(140,50,220,.5)');
-  }
-  text(box.firstChild, e.n < e.need ? 'Dark crystals: ' + e.n + ' of ' + e.need : 'Go to the portal and break it');
+  const box = $('evil'); if (box.dataset.mode !== 'evil') $('vig').style.setProperty('--v', 'rgba(140,50,220,.5)');
+  const c = el('div', 'gems'), r = el('span'); r.append(icon('gem', '#2a0d4a')); c.append(r, el('em', '', 'Crystals')); dial(box, 'evil', POWERS, use, [c]);
+  const g = box.firstChild; g.classList.toggle('all', e.n >= e.need); text(g.lastChild, e.n + ' of ' + e.need);
   for (const b of box.querySelectorAll('button')) {
-    const k = b.dataset.k, cd = e.cd[k] || 0; let ok = !cd, note = cd ? String(cd) : '';
-    if (k === 'curse') { ok = ok && !!e.canCurse; if (!cd) note = e.uses + ' left'; }
-    if (k === 'fake' && e.faking) { ok = true; note = 'get up'; }
-    if (k === 'ritual') { ok = e.n >= e.need && !!e.near; note = e.ritual >= 0 ? 'stop' : e.n < e.need ? e.n + '/' + e.need : ''; b.className = ok ? 'hot' : ''; }
-    if (e.faking && k !== 'fake') ok = false;
-    b.disabled = !ok; text(b.lastChild, note);
+    const k = b.dataset.k, o = { cd: e.cd[k] || 0 };
+    if (k === 'curse') { o.off = !e.canCurse; o.note = String(e.uses); o.why = e.uses ? 'There is no rune in the portal to curse yet.' : 'You have no curses left.'; }
+    if (k === 'fake' && e.faking) { o.cd = 0; o.hot = true; }
+    if (k === 'ritual') { const on = e.ritual >= 0; o.off = e.n < e.need || !e.near; o.hot = !o.off; o.note = on ? 'II' : ''; o.why = e.n < e.need ? 'First take all ' + e.need + ' dark crystals: the purple lights.' : 'Stand at the portal to break it.'; }
+    if (e.faking && k !== 'fake') { o.off = true; o.why = 'Get up first.'; }
+    dialled(b, o); if (k === 'fake') text(b.children[2], e.faking ? 'Get up' : 'Play dead');
   }
 }
 

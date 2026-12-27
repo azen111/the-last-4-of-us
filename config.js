@@ -124,6 +124,9 @@ export const WITCH = {
   // run: how much faster she gets by holding a straight line for `build` seconds; a sharp turn loses it
   // leap, up, down: the jump and how fast it falls · again: seconds between leaps · slip: she passes through things thinner than this
   fly: { gain: 6, brake: 3.4, air: 2.6, run: 0.14, build: 1.6, leap: 10.5, up: 16, down: 36, soar: 1.25, again: 6, slip: 0.79 },
+  // A person cannot aim like a computer can, so a witch played by one gets help. cone: how far off she may be looking · lunge, arc: extra reach and width of a claw
+  // follow: how fast a claw turns after its prey while it is raised, up to `let` seconds before it lands · lead: how much of a hero's running the hex allows for
+  help: { cone: 2.4, lunge: 1.6, arc: 0.25, follow: 4, let: 0.14, hex: 1.1, lead: 0.6, reap: 1.7, rush: 1.1 },
   dive: { r: 3.6, dmg: 26, push: 11 }, // landing from a leap
   // Right hand, left hand, then both: the third is slower to come and hits `both` times as hard. rest: she must breathe after it. forget: a pause this long starts again
   claw: { reach: 4.4, arc: 1.05, dmg: 27, both: 1.45, windup: 0.42, slow: 0.62, cd: 0.95, rest: 2.1, forget: 2.6, push: 9, lunge: 3.4 },

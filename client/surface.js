@@ -44,7 +44,7 @@ export function noise() {
   noiseTex = new THREE.DataTexture(data, N, N);
   noiseTex.wrapS = noiseTex.wrapT = THREE.RepeatWrapping;
   noiseTex.minFilter = THREE.LinearMipmapLinearFilter; noiseTex.magFilter = THREE.LinearFilter;
-  noiseTex.generateMipmaps = true; noiseTex.anisotropy = 3; noiseTex.needsUpdate = true;
+  noiseTex.generateMipmaps = true; noiseTex.anisotropy = 4; noiseTex.needsUpdate = true;
   return noiseTex;
 }
 
@@ -52,15 +52,18 @@ const BUMP = `
 uniform sampler2D tN; varying vec3 vP;
 vec3 bumpy(vec3 p, vec3 n, float h, float k) {
   vec3 dx = dFdx(p), dy = dFdy(p), r1 = cross(dy, n), r2 = cross(n, dx); float det = dot(dx, r1);
-  return normalize(abs(det) * n - k * sign(det) * (dFdx(h) * r1 + dFdy(h) * r2));
+  vec3 g = k * (dFdx(h) * r1 + dFdy(h) * r2) / (sign(det) * max(abs(det), 1e-9));
+  return normalize(n - g / sqrt(1.0 + 2.2 * dot(g, g))); // steep steps are eased, or they show as little blocks
 }`;
 // The night sky's glow never changes, so on rough things four numbers stand in for looking it up in a picture. Only what shines looks it up
+export const skyTint = { value: new THREE.Color(1, 1, 1) }; // warmer in the evening
 const SKYLIT = `#if defined(USE_ENVMAP) && defined(ENVMAP_TYPE_CUBE_UV)
   vec3 skN = transformNormalByInverseViewMatrix(geometryNormal, viewMatrix);
   iblIrradiance += PI * envMapIntensity * (vec3(0.0492, 0.0692, 0.1237) - skN.x * vec3(0.0034, 0.0030, 0.0027) - skN.y * vec3(0.0076, 0.0151, 0.0275) - skN.z * vec3(0.0049, 0.0025, 0.0041));
   if (material.roughness > 0.55) { vec3 skR = transformNormalByInverseViewMatrix(reflect(-geometryViewDir, geometryNormal), viewMatrix);
     radiance += envMapIntensity * (vec3(0.0492, 0.0692, 0.1237) - skR.x * vec3(0.0041, 0.0036, 0.0033) - skR.y * vec3(0.0090, 0.0180, 0.0328) - skR.z * vec3(0.0059, 0.0030, 0.0049)); }
   else radiance += getIBLRadiance(geometryViewDir, geometryNormal, material.roughness);
+  iblIrradiance *= uSky; radiance *= uSky;
 #endif`;
 let simple = false; // plain lighting for slow devices
 export const setSimple = (on) => { simple = on; };
@@ -70,7 +73,7 @@ function patch(m, key, vertex, fragment, uniforms = {}) {
     Object.assign(s.uniforms, { tN: { value: noise() }, uT: time }, uniforms);
     for (const [k, v] of Object.entries(vertex)) s.vertexShader = s.vertexShader.replace(k, v);
     for (const [k, v] of Object.entries(fragment)) s.fragmentShader = s.fragmentShader.replace(k, v);
-    if (m.isMeshStandardMaterial) s.fragmentShader = s.fragmentShader.replace('#include <lights_fragment_maps>', SKYLIT);
+    if (m.isMeshStandardMaterial) { s.uniforms.uSky = skyTint; s.fragmentShader = 'uniform vec3 uSky;\n' + s.fragmentShader.replace('#include <lights_fragment_maps>', SKYLIT); }
   };
   m.customProgramCacheKey = () => key + simple;
   return m;
@@ -224,15 +227,15 @@ export function snowfall(count) {
   const at = new Float32Array(count * 3); for (let i = 0; i < at.length; i++) at[i] = Math.random();
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(at, 3));
   const m = new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, uniforms: { uT: time, uC: { value: new THREE.Vector3() }, uH: { value: 700 }, uDim: { value: 0 } },
-    vertexShader: `uniform float uT, uH; uniform vec3 uC; varying float vA;
+    transparent: true, depthWrite: false, uniforms: { uT: time, uC: { value: new THREE.Vector3() }, uH: { value: 700 }, uDim: { value: 0 }, uGone: { value: new THREE.Vector2() }, uRain: { value: 0 }, uTint: { value: new THREE.Color(0.55, 0.68, 0.95) } }, // uGone: how far it has fallen and blown so far
+    vertexShader: `uniform float uT, uH, uRain; uniform vec3 uC; uniform vec2 uGone; varying float vA;
       void main() { vec3 box = vec3(30.0, 16.0, 30.0), p = position * box; float r = fract(position.x * 57.0 + position.z * 31.0);
-        p.y -= uT * (1.3 + r * 1.3); p.x += uT * 0.9 + sin(uT * 0.7 + r * 40.0) * 0.7; p.z += uT * 0.35 + cos(uT * 0.6 + r * 70.0) * 0.6;
+        p.y -= uGone.x * (1.3 + r * 1.3); p.x += uGone.y * (0.8 + r * 0.4) + sin(uT * 0.7 + r * 40.0) * 0.7 * (1.0 - uRain); p.z += uGone.y * 0.4 + cos(uT * 0.6 + r * 70.0) * 0.6 * (1.0 - uRain);
         p = uC + mod(p - uC, box) - box * 0.5; vec4 v = viewMatrix * vec4(p, 1.0); gl_Position = projectionMatrix * v;
-        gl_PointSize = clamp((0.035 + r * 0.045) * uH / max(-v.z, 0.1), 1.5, uH * 0.014);
-        vA = smoothstep(0.8, 2.5, -v.z) * (1.0 - smoothstep(9.0, 15.0, -v.z)); }`,
-    fragmentShader: `uniform float uDim; varying float vA;
-      void main() { float a = smoothstep(0.5, 0.12, length(gl_PointCoord - 0.5)) * vA * 0.75; gl_FragColor = vec4(vec3(0.55, 0.68, 0.95) * (1.0 - uDim * 0.65), a);
+        gl_PointSize = clamp((0.03 + r * 0.035) * uH / max(-v.z, 0.1), 1.5, uH * 0.008) * (1.0 + uRain * 4.0);
+        vA = smoothstep(1.6, 4.0, -v.z) * (1.0 - smoothstep(9.0, 15.0, -v.z)); }`,
+    fragmentShader: `uniform float uDim, uRain; uniform vec3 uTint; varying float vA;
+      void main() { vec2 q = gl_PointCoord - 0.5; float a = mix(smoothstep(0.5, 0.12, length(q)) * 0.75, smoothstep(0.07, 0.02, abs(q.x + q.y * 0.12)) * smoothstep(0.5, 0.1, abs(q.y)) * 0.42, uRain) * vA; gl_FragColor = vec4(uTint * (1.0 - uDim * 0.65), a);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
@@ -243,30 +246,36 @@ export function snowfall(count) {
 
 export function sky() {
   const m = new THREE.ShaderMaterial({
-    side: THREE.BackSide, depthWrite: false, fog: false, uniforms: { tN: { value: noise() }, uT: time, uM: { value: MOON }, uDim: { value: 0 }, uEvil: { value: 0 }, uBolt: { value: 0 } },
+    side: THREE.BackSide, depthWrite: false, fog: false, uniforms: { tN: { value: noise() }, uT: time, uM: { value: MOON }, uDim: { value: 0 }, uEvil: { value: 0 }, uBolt: { value: 0 }, uDay: { value: 0 }, uCloud: { value: 0 } },
     vertexShader: 'varying vec3 vD; void main() { vD = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: `
-      uniform sampler2D tN; uniform float uT, uDim, uEvil, uBolt; uniform vec3 uM; varying vec3 vD;
+      uniform sampler2D tN; uniform float uT, uDim, uEvil, uBolt, uDay, uCloud; uniform vec3 uM; varying vec3 vD;
       float hash(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
       void main() {
         vec3 d = normalize(vD); float y = max(d.y, 0.0), md = dot(d, uM), near = max(md, 0.0);
         vec3 c = mix(vec3(0.056, 0.080, 0.147), vec3(0.018, 0.028, 0.066), smoothstep(0.0, 0.3, y)); c = mix(c, vec3(0.004, 0.006, 0.018), smoothstep(0.2, 0.95, y));
+        // Evening: the sun goes down where the moon will stand later. Gold and rose round it, violet above
+        vec3 sunD = normalize(vec3(uM.x, mix(-0.16, 0.085, uDay), uM.z)); float sd = max(dot(d, sunD), 0.0), west = pow(max(dot(normalize(d.xz + 1e-4), normalize(uM.xz)) * 0.5 + 0.5, 0.0), 3.0);
+        vec3 ev = mix(mix(vec3(0.33, 0.195, 0.235), vec3(1.15, 0.47, 0.17), west * 0.85), mix(vec3(0.15, 0.115, 0.25), vec3(0.50, 0.20, 0.21), west * 0.7), smoothstep(0.0, 0.2, y)); ev = mix(ev, vec3(0.045, 0.055, 0.15), smoothstep(0.12, 0.7, y));
+        ev += vec3(1.6, 0.75, 0.25) * (pow(sd, 260.0) * 1.1 + pow(sd, 30.0) * 0.3) + vec3(9.0, 5.2, 2.4) * smoothstep(0.99925, 0.9995, sd);
+        c = mix(c, ev, uDay); float dark = 1.0 - smoothstep(0.0, 0.75, uDay);
         vec3 s = d * 170.0, cell = floor(s); float h = hash(cell);
         float star = step(0.9965, h) * smoothstep(0.45, 0.05, length(fract(s) - 0.5)) * (0.7 + 0.3 * sin(uT * 2.0 + h * 900.0));
         vec3 side = normalize(cross(uM, vec3(0.0, 1.0, 0.0))), up = cross(side, uM); vec2 mp = vec2(dot(d, side), dot(d, up)) / 0.062;
         float disc = md > 0.0 ? 1.0 - smoothstep(0.96, 1.0, length(mp)) : 0.0;
         vec3 face = vec3(0.95, 0.96, 0.9) * (0.62 + 0.5 * smoothstep(0.25, 0.7, texture2D(tN, mp * 0.14 + 0.3).r)) * (1.15 - 0.35 * dot(mp, mp));
         vec2 q = d.xz / (d.y + 0.16) * 0.085; float n = texture2D(tN, q + uT * 0.0012).r * 0.62 + texture2D(tN, q * 2.9 - uT * 0.0017).b * 0.38;
-        float cloud = smoothstep(0.46, 0.76, n) * smoothstep(0.0, 0.2, d.y);
-        c += star * (1.0 - cloud) * vec3(0.8, 0.87, 1.0) * smoothstep(0.03, 0.2, d.y) * (1.0 - disc);
+        float cloud = smoothstep(0.46 - uCloud * 0.24, 0.76 - uCloud * 0.16, n) * smoothstep(0.0, 0.2, d.y);
+        c += dark * star * (1.0 - cloud) * vec3(0.8, 0.87, 1.0) * smoothstep(0.03, 0.2, d.y) * (1.0 - disc);
         // Northern lights: two slow curtains of green that turn violet higher up
         vec2 ap = d.xz / (d.y + 0.22); float au = ap.y * 0.8 + sin(ap.x * 0.9 + uT * 0.045) * 0.5 + (texture2D(tN, ap * 0.05 + uT * 0.0035).r - 0.5) * 2.6;
         float curtain = exp(-pow(au - 0.9, 2.0) * 5.0) + 0.75 * exp(-pow(au + 0.8, 2.0) * 7.0), rays = 0.35 + 0.9 * texture2D(tN, vec2(ap.x * 0.16 + uT * 0.006, 0.31)).r;
-        c += mix(vec3(0.03, 0.36, 0.19), vec3(0.22, 0.08, 0.42), smoothstep(0.18, 0.7, d.y)) * curtain * rays * rays * smoothstep(0.03, 0.22, d.y) * (1.0 - 0.75 * cloud) * (1.0 - uDim) * (1.0 - uEvil) * (1.0 - disc) * 0.8;
-        c = mix(c, face * 2.2, disc);
-        c += vec3(0.42, 0.5, 0.68) * (pow(near, 220.0) * 0.55 + pow(near, 24.0) * 0.12 + pow(near, 5.0) * 0.03);
+        c += mix(vec3(0.03, 0.36, 0.19), vec3(0.22, 0.08, 0.42), smoothstep(0.18, 0.7, d.y)) * dark * curtain * rays * rays * smoothstep(0.03, 0.22, d.y) * (1.0 - 0.75 * cloud) * (1.0 - uDim) * (1.0 - uEvil) * (1.0 - disc) * 0.8;
+        c = mix(c, face * 2.2, disc * dark);
+        c += dark * vec3(0.42, 0.5, 0.68) * (pow(near, 220.0) * 0.55 + pow(near, 24.0) * 0.12 + pow(near, 5.0) * 0.03);
         vec3 lit = mix(vec3(0.028, 0.038, 0.068), vec3(0.32, 0.37, 0.47), pow(near, 14.0) * (1.1 - smoothstep(0.5, 0.95, n)) + 0.09 * (1.0 - n));
-        c = mix(c, lit, cloud * (0.88 - 0.45 * disc));
+        lit = mix(lit, mix(vec3(0.21, 0.135, 0.22), vec3(1.05, 0.42, 0.22), west * smoothstep(0.9, 0.35, n + y * 0.5)), uDay);
+        c = mix(c, lit, cloud * (0.88 - 0.45 * disc * dark));
         // When the darkness wins: a blood moon behind churning violet cloud, lit from inside by lightning
         float churn = texture2D(tN, q * 0.8 + vec2(uT * 0.012, sin(uT * 0.1) * 0.03)).r * 0.6 + texture2D(tN, q * 2.1 - uT * 0.02).b * 0.5, veil = smoothstep(0.35, 0.8, churn);
         vec3 bM = normalize(vec3(-0.12, 0.44, -1.0)); // it hangs behind the portal, over the witch's shoulder

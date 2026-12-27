@@ -78,7 +78,7 @@ async function begin(m) {
     G.built = null; H.loading(m, HARD[m.level]?.label || 'Normal'); H.readied(m.r || [1, 1, 1, 1]); const tell = async (k, quick) => { H.progress(k); if (!quick) await painted(); return mine !== G.begun; };
     if (await tell(0.05)) return; if (await view.build(buildWorld(m.seed), m.players, m.you, tell) === false || await tell(1)) return; G.built = key;
   }
-  Object.assign(G, { play: null, late: [], lag: 0.12, held: !G.went, players: m.players, you: m.you, world: again ? G.world : view.world, snaps: [], last: null, body: null, pend: [], seq: 0, offset: null, over: false, on: true, voting: false, asking: false, hunting: false, told: {}, evil: false, result: null, was: null });
+  Object.assign(G, { seed: m.seed, play: null, late: [], lag: 0.12, held: !G.went, players: m.players, you: m.you, world: again ? G.world : view.world, snaps: [], last: null, body: null, pend: [], seq: 0, offset: null, over: false, on: true, voting: false, asking: false, hunting: false, told: {}, evil: false, result: null, was: null });
   H.setup(m.players, m.you); H.show('hud'); turnScreen();
   $('plevel').textContent = 'Difficulty: ' + (HARD[m.level]?.label || 'Normal') + '. The match keeps going while this is open.';
   if (m.result) { G.over = true; H.end(m.result, G.players, G.you); } // came back after it ended: straight to the results
@@ -223,7 +223,7 @@ function event(k, a, b, c, d, e, f, g) {
   else if (k === 'hunt') {
     S.witch(); S.chase(); A.music(1); const i = a === G.you, left = !i && G.doom?.[1] === G.you && G.doom[0] !== G.you, R = mobile ? 'the jump button' : C.keyName('jump');
     H.grand(i ? 'You are the witch' : 'The Witch', i ? 'Take all ' + b + ' of their souls' : left ? 'You were left behind. Watch, and hope' : caps(a) + ', who walked among you', 'evil', 3.4);
-    setTimeout(() => { if (!G.last?.W || G.over) return; if (i) H.toast('Your screen turns to the hero you face. Raise the scythe, wait for them to roll, then strike. ' + (mobile ? 'Hold the hand' : 'Hold ' + C.keyName('use')) + ' over a fallen hero to devour their soul.', 'good', 8);
+    setTimeout(() => { if (!G.last?.W || G.over) return; if (i) H.toast('You are locked on to the hero with the ring. ' + (mobile ? 'Swipe' : 'Flick the mouse') + ' sideways to pick another.', 'evil', 7); if (i) setTimeout(() => { if (G.last?.W && !G.over) H.toast((mobile ? 'Hold the hand' : 'Hold ' + C.keyName('use')) + ' over a fallen hero to devour their soul.', 'evil', 6); }, 9000);
     else if (!left) { H.toast('Only her death brings the portal back. Dodge with ' + R + ' at the last moment, and your next hit does double.', 'good', 7); H.toast((mobile ? 'Hold the hand' : 'Hold ' + C.keyName('use')) + ' to drink and heal.' + (mobile ? '' : ' ' + C.keyName('lock') + ' turns lock-on off.'), 'good', 9); } }, 3600);
   }
   else if (k === 'claw') { view.claw(a, b, c, d); setTimeout(() => S.rend(nearHero(a)), c * 800); }
@@ -284,7 +284,10 @@ addEventListener('keydown', (e) => {
 });
 addEventListener('keyup', (e) => { keys[e.code] = false; });
 addEventListener('blur', () => { for (const k in keys) keys[k] = false; pad.attack = pad.special = false; });
-const look = (dx, dy, k = 0.0026) => { G.free = Math.min(0.7, (G.free || 0) + Math.abs(dx) * k * 2.5); cam.yaw -= dx * k * sens; cam.pitch = Math.min(1.15, Math.max(-0.35, cam.pitch + dy * k * sens)); };
+const look = (dx, dy, k = 0.0026) => {
+  if (G.aim >= 0 && G.last?.W?.i === G.you) { G.flick = (G.flick || 0) + dx * k; dx *= 0.25; dy *= 0.5; } // the witch holds on to her prey: a flick to the side picks the next one
+  else G.free = Math.min(0.7, (G.free || 0) + Math.abs(dx) * k * 2.5);
+  cam.yaw -= dx * k * sens; cam.pitch = Math.min(1.15, Math.max(-0.35, cam.pitch + dy * k * sens)); };
 { // a mouse; phones also send made-up mouse events after a tap, which must not count
   let drag = false;
   $('view').addEventListener('mousedown', (e) => { if (mobile) return; A.wake(); if (busy()) return; closeChat(); if (!document.pointerLockElement) lock(); drag = true; if (e.button === 0) pad.attack = true; if (e.button === 2) pad.special = true; });
@@ -370,7 +373,7 @@ function loop(now) {
   const k = b.t > a.t ? Math.min(1 + 0.12 / (b.t - a.t), Math.max(0, (t - a.t) / (b.t - a.t))) : 1;
   const players = b.P.map((p, i) => {
     const o = a.P[i], jumpy = Math.hypot(p[0] - o[0], p[2] - o[2]) > 6 ? 1 : p[5] === 'up' ? k : Math.min(1, k), live = s.P[i];
-    return { x: mix(o[0], p[0], jumpy), y: mix(o[1], p[1], jumpy), z: mix(o[2], p[2], jumpy), yaw: spin(o[3], p[3], jumpy), st: live[5], carry: live[6], act: live[7], shield: live[8], light: live[9], ritual: live[11] > 0 ? 1 : 0, hide: live[12], cls: G.players[i].cls };
+    return { x: mix(o[0], p[0], jumpy), y: mix(o[1], p[1], jumpy), z: mix(o[2], p[2], jumpy), yaw: spin(o[3], p[3], jumpy), st: live[5], carry: live[6], act: live[7], shield: live[8], light: live[9], ritual: live[11] > 0 ? 1 : 0, hide: live[12], hp: live[4] / HEROES[G.players[i].cls].hp, cls: G.players[i].cls };
   });
   const me = players[G.you], u = live(s) ? G.acc / STEP : 1, w = G.was || G.body;
   const lead = live(s) && !s.me.still ? u : 1;
@@ -386,8 +389,10 @@ function loop(now) {
   if (!['rally', 'turn'].includes(view.film?.kind) && view.film?.t >= view.film?.len) showResult();
   if (!s.me.evil && !s.me.hunt) $('vig').style.opacity = Math.max(G.red * 0.6, s.P[G.you][5] === 'down' ? 0.7 : 0);
   G.fly = G.held ? 1 : (G.fly || 0) * Math.exp(-3.2 * dt); // before the start the camera hangs high over the portal, then drops in behind you
-  const from = G.fly > 0.002 ? { yaw: cam.yaw + G.fly * 0.5, pitch: mix(cam.pitch, 0.5, G.fly), dist: cam.dist + G.fly * 9 } : cam;
-  view.frame({ dt, time: G.time, cam: from, players, enemies, runes: s.runes, repair: s.rep, ready: s.W ? !!s.W.open : s.runes >= 4 && s.rep >= globalThis.CONFIG.portal_need.value, witch: s.W || null, dark: s.dark, shrines: s.S, loose: s.L, crystals: s.me.evil?.cr, traces: s.T, lock: lockOn, ritual: s.P.some((p) => p[11] > 0), phase: s.ph, shake: G.shake });
+  const from = G.fly > 0.002 ? { yaw: cam.yaw + G.fly * 0.5, pitch: mix(cam.pitch, 0.5, G.fly), dist: cam.dist + G.fly * 9 } : { ...cam };
+  { const q = s.W?.i === G.you && lockOn >= 0 ? players[lockOn] : null, d = q ? Math.hypot(q.x - me.x, q.z - me.z) : 0; G.swing = mix(G.swing || 0, q ? Math.asin(Math.min(0.55, 2.7 / Math.max(d, 1))) : 0, 1 - Math.exp(-6 * dt)); from.yaw += G.swing; } // the witch's camera stands to the side, so that she does not hide her prey. What she aims at does not change
+  if (s.ph === 'play' || s.ph === 'offer') G.day = globalThis.CONFIG.match_len.value - s.left; else if (s.ph !== 'rally') G.day = 9999; // after the match time is up it is night
+  view.frame({ dt, time: G.time, t: G.day ?? 0, seed: G.seed, cam: from, players, enemies, runes: s.runes, repair: s.rep, ready: s.W ? !!s.W.open : s.runes >= 4 && s.rep >= globalThis.CONFIG.portal_need.value, witch: s.W || null, dark: s.dark, shrines: s.S, loose: s.L, crystals: s.me.evil?.cr, traces: s.T, lock: lockOn, boss: s.E.some((e) => e[1] === 'b'), ritual: s.P.some((p) => p[11] > 0), phase: s.ph, shake: G.shake });
   H.compass(s, G.you, { x: me.x, z: me.z, yaw: cam.yaw });
   if ((G.mapT = (G.mapT || 0) - dt) <= 0) { G.mapT = 0.08; H.drawMap(s, G.world, G.you, { x: me.x, z: me.z, yaw: cam.yaw, players: G.players }); }
 }
@@ -397,11 +402,16 @@ function aimLock(s, P, dt) {
   G.free = Math.max(0, (G.free || 0) - dt); const W = s.W, me = P[G.you]; if (!W || s.ph !== 'hunt' || W.open || G.noLock || me.st !== 'up') return (G.aim = -1);
   if (W.i !== G.you) G.aim = W.i;
   else {
-    const off = (q) => Math.abs(Math.atan2(Math.sin(Math.atan2(me.x - q.x, me.z - q.z) - cam.yaw), Math.cos(Math.atan2(me.x - q.x, me.z - q.z) - cam.yaw))), score = (q, i) => (q.st !== 'up' || q.hide ? 99 : off(q) * 9 + Math.hypot(q.x - me.x, q.z - me.z) * 0.3 - (i === G.aim ? 3 : 0));
-    let best = -1, low = 98; P.forEach((q, i) => { if (i !== G.you && score(q, i) < low) { low = score(q, i); best = i; } }); G.aim = best;
+    // She keeps the same prey until it falls, hides, is far off while somebody else stands beside her, or the player flicks to another
+    const off = (q) => { const a = Math.atan2(me.x - q.x, me.z - q.z) - cam.yaw; return Math.atan2(Math.sin(a), Math.cos(a)); }, away = (q) => Math.hypot(q.x - me.x, q.z - me.z), can = (q, i) => i !== G.you && q.st === 'up' && !q.hide && away(q) < 40;
+    const pick = (score, ok = () => true) => { let best = -1, low = Infinity; P.forEach((q, i) => { if (can(q, i) && ok(q, i) && score(q) < low) { low = score(q); best = i; } }); return best; }, near = pick(away);
+    G.swap = Math.max(0, (G.swap || 0) - dt); G.flick = (G.flick || 0) * Math.exp(-5 * dt);
+    if (!(G.aim >= 0) || !P[G.aim] || !can(P[G.aim], G.aim)) { G.aim = pick((q) => Math.abs(off(q)) * 6 + away(q) * 0.5); G.flick = 0; }
+    else if (Math.abs(G.flick) > 0.2 && G.swap <= 0) { const side = -Math.sign(G.flick), next = pick((q) => Math.abs(off(q)), (q, i) => i !== G.aim && Math.sign(off(q)) === side); if (next >= 0) { G.aim = next; A.play.click(); } G.flick = 0; G.swap = 0.3; }
+    G.behind = near >= 0 && near !== G.aim && away(P[near]) < 5 && away(P[G.aim]) > 13 ? (G.behind || 0) + dt : 0; if (G.behind > 0.7) { G.aim = near; G.behind = 0; }
   }
   const q = P[G.aim]; if (!q) return -1; const d = Math.hypot(q.x - me.x, q.z - me.z); if (busy() || d < 1.1 || d > 32) return G.aim;
-  if (G.free <= 0) { const k = 1 - Math.exp(-7 * dt), want = Math.atan2(me.x - q.x, me.z - q.z); cam.yaw = spin(cam.yaw, want, k); cam.pitch = mix(cam.pitch, W.i === G.you ? 0.2 : d < 6 ? 0.1 : 0.17, k * 0.35); }
+  if (G.free <= 0) { const k = 1 - Math.exp((W.i === G.you ? -13 : -7) * dt), want = Math.atan2(me.x - q.x, me.z - q.z); cam.yaw = spin(cam.yaw, want, k); cam.pitch = mix(cam.pitch, W.i === G.you ? 0.2 : d < 6 ? 0.1 : 0.17, k * 0.35); }
   return G.aim;
 }
 

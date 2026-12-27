@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { height, WALK_R, PLAZA_R } from '../shared/world.js';
 import { HEROES, WITCH } from '../config.js';
+import { evening, weather, DUEL } from './weather.js';
 import * as M from './models.js';
 import * as X from './surface.js';
 import * as R from './rig.js';
@@ -13,7 +14,7 @@ import { clone as copyFigure } from 'three/addons/utils/SkeletonUtils.js';
 const { lerp, ease } = R;
 const clampTo = (v, m) => Math.max(-m, Math.min(m, v));
 const turn = (a, b, t) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * t;
-const NIGHT = 0x43506b, FOG = 0.0145, SKYLIGHT = 1.0, MOONLIGHT = 2.2, PRINTS = 200, BITS = 420, STAINS = 90, WET = 7, DRY = 3; // stains stay for WET seconds, then fade over DRY
+const NIGHT = 0x43506b, FOG = 0.0125, SKYLIGHT = 1.0, MOONLIGHT = 2.2, PRINTS = 200, BITS = 420, STAINS = 90, WET = 7, DRY = 3; // stains stay for WET seconds, then fade over DRY
 // Heroes bleed red, zombies green, and everything of the dark purple. drops: in the air · mist: the puff at the wound · stain: on the snow
 const BLOOD = {
   hero: { drops: [0xb00812, 0x8a0410, 0xc9141c], mist: 0xa00610, stain: 0x7d0209 },
@@ -23,9 +24,9 @@ const BLOOD = {
 const bloodOf = (k) => (k === 'z' || k === 'zombie' ? BLOOD.zombie : BLOOD.dark);
 // What each graphics level draws. A phone starts on mid.
 const LEVEL = {
-  low: { simple: true, shadow: 0, reach: 0, lamps: 1, grass: 0, meadow: 0, ratio: 1.1, mist: 0, flakes: 350, glow: 0 },
-  mid: { simple: false, shadow: 1024, reach: 19, lamps: 1, grass: 3000, meadow: 40, ratio: 1.5, mist: 6, flakes: 750, glow: 4 },
-  high: { simple: false, shadow: 1536, reach: 28, lamps: 1, grass: 8500, meadow: 60, ratio: 1.5, mist: 16, flakes: 1900, glow: 5 },
+  low: { simple: true, shadow: 0, reach: 0, lamps: 1, grass: 0, meadow: 0, ratio: 1.1, mist: 0, flakes: 320, glow: 0 },
+  mid: { simple: false, shadow: 1024, reach: 19, lamps: 1, grass: 3000, meadow: 40, ratio: 2, mist: 6, flakes: 650, glow: 4 },
+  high: { simple: false, shadow: 1536, reach: 28, lamps: 1, grass: 8500, meadow: 60, ratio: 2, mist: 16, flakes: 1300, glow: 5 },
 };
 
 function softDot() {
@@ -121,12 +122,12 @@ export class View {
     this.hagReady = M.witch(); const kinds = {}, clear = (o) => (kinds[(o.geometry.morphAttributes.position?.length || 0) + (o.isSkinnedMesh ? 's' : '') + o.receiveShadow] ||= X.seeThrough(X.solidMaterial(), 3, 5.4)); // one for each kind of shape, or each would be set up again every frame
     this.portalBones = M.knit(this.portal.root, 'portal', 14, 3); for (const r of [this.hagReady.root, this.portal.root]) r.traverse((o) => { if (o.material?.vertexColors && !o.material.transparent) o.material = clear(o); }); for (const k in kinds) this.trash.push({ geometry: { dispose() {} }, material: kinds[k] }); // both fade out right in front of the camera g.add(this.hagReady.root);
     { const h = this.hagReady; h.rags = this.rags(); h.bats = Array.from({ length: this.low ? 5 : 9 }, bat); h.shadow = this.onGround(new THREE.RingGeometry(0.86, 1, 40), { color: 0xb45cff });
-      h.glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.dot, color: 0xff3ce0, transparent: true, depthWrite: false, blending: add })); h.glow.position.set(0, 0.17, -0.19); h.head.add(h.glow); h.halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.dot, transparent: true, depthWrite: false, blending: add, fog: false })); h.halo.position.y = 1.35; h.root.add(h.halo); h.scythe = scythe(); h.root.add(h.scythe); h.danger = this.onGround(new THREE.RingGeometry(0.95, 1, 64), { color: 0xff1a0a }); h.lock = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.dot, color: 0xffffff, transparent: true, depthTest: false, depthWrite: false, fog: false })); g.add(h.root, h.rags, h.shadow, h.danger, h.lock, ...h.bats); }
+      h.glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.dot, color: 0xff3ce0, transparent: true, depthWrite: false, blending: add })); h.glow.position.set(0, 0.17, -0.19); h.head.add(h.glow); h.halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.dot, transparent: true, depthWrite: false, blending: add, fog: false })); h.halo.position.y = 1.35; h.root.add(h.halo); h.scythe = scythe(); h.root.add(h.scythe); h.danger = this.onGround(new THREE.RingGeometry(0.95, 1, 64), { color: 0xff1a0a }); h.mark = this.onGround(new THREE.RingGeometry(0.78, 1, 40), { color: 0xff5ce6 }); h.lock = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.dot, color: 0xffffff, transparent: true, depthTest: false, depthWrite: false, fog: false })); g.add(h.root, h.rags, h.shadow, h.danger, h.mark, h.lock, ...h.bats); }
     this.storm.visible = this.gateSeal.visible = true; g.traverse((o) => { o.frustumCulled = false; }); g.position.set(0, 2, -6); s.add(g);
     this.cam.position.set(0, 3, 0); this.cam.lookAt(0, 2, -6); this.cam.updateMatrixWorld(); this.aimMoon({ x: 0, y: 0, z: -6 });
     this.r.setRenderTarget(this.post ? this.post.main : null); this.r.compile(s, this.cam); this.post?.compile(); this.r.setRenderTarget(null);
     if (!await this.ready(tell, 0.72, 0.92)) return false; this.draw(s);
-    this.storm.visible = this.gateSeal.visible = false; s.remove(g); { const h = this.hagReady; g.remove(h.root, h.rags, h.shadow, h.danger, h.lock, ...h.bats); }
+    this.storm.visible = this.gateSeal.visible = false; s.remove(g); { const h = this.hagReady; g.remove(h.root, h.rags, h.shadow, h.danger, h.mark, h.lock, ...h.bats); }
     return true;
   }
   floor(x, z) { return height(x, z) + (this.sunk > 0.5 ? 0 : steps(x, z)); }
@@ -267,7 +268,9 @@ export class View {
     const h = M.hero(p.cls); h.bones = M.knit(h.body, p.cls, 2.8, 1.1);
     h.cls = p.cls; h.slide = { x: 0, z: 0 }; h.swings = 0;
     if (p.cls === 'archer') { h.nock = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.018, 0.86), new THREE.MeshBasicMaterial({ color: 0xe8dcc0 })); h.nock.visible = false; h.body.add(h.nock); }
-    if (tagged) { h.tag = this.tag(p.name, M.HERO_COLOR[p.cls]); h.root.add(h.tag); }
+    if (tagged) { h.tag = this.tag(p.name, M.HERO_COLOR[p.cls]); h.root.add(h.tag);
+      const strip = (color, z) => { const o = new THREE.Sprite(new THREE.SpriteMaterial({ color, transparent: true, depthTest: false, depthWrite: false, fog: false, toneMapped: false })); o.renderOrder = z; o.visible = false; h.root.add(o); return o; };
+      h.life = [strip(0x05060f, 7), strip(0x39d67c, 8)]; } // health over their head, in the boss fights
     h.rune = M.runeStone(); h.rune.scale.setScalar(0.85); h.rune.position.set(0, 0.34, 0.42); h.rune.visible = false; h.chest.add(h.rune);
     h.dome = new THREE.Mesh(new THREE.SphereGeometry(HEROES.knight.special.cover, 20, 8, Math.PI, Math.PI, 0, Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x6fb4ff, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }));
     h.dome.visible = false; h.root.add(h.dome);
@@ -509,9 +512,9 @@ export class View {
   }
   // ---- The witch, played by the traitor ----
   drawWitch(f, dt, time) {
-    const w = f.witch, on = w && !this.film; if (this.hag) { const h = this.hag; h.root.visible = !!on; if (!on) for (const q of [h.rags, h.shadow, h.danger, h.lock, ...h.bats]) q.visible = false; } if (this.beacon) this.beacon.visible = !!on; if (!on) return;
+    const w = f.witch, on = w && !this.film; if (this.hag) { const h = this.hag; h.root.visible = !!on; if (!on) for (const q of [h.rags, h.shadow, h.danger, h.mark, h.lock, ...h.bats]) q.visible = false; } if (this.beacon) this.beacon.visible = !!on; if (!on) return;
     if (!this.hag) {
-      const o = (this.hag = this.hagReady); o.root.scale.setScalar(1.75); const t = this.tag('THE WITCH', '#ff9af2'); t.position.y = 2.75; t.scale.multiplyScalar(0.8); o.root.add(t); this.scene.add(o.root, o.rags, o.shadow, o.danger, o.lock, ...o.bats); o.tag = t; o.age = 0;
+      const o = (this.hag = this.hagReady); o.root.scale.setScalar(1.75); const t = this.tag('THE WITCH', '#ff9af2'); t.position.y = 2.75; t.scale.multiplyScalar(0.8); o.root.add(t); this.scene.add(o.root, o.rags, o.shadow, o.danger, o.mark, o.lock, ...o.bats); o.tag = t; o.age = 0;
       this.beacon = new THREE.Group(); const beam = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 3.4, 60, 24, 1, true), new THREE.MeshBasicMaterial({ color: 0x8fe8ff, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false }));
       beam.position.y = 30; this.beacon.add(beam); this.beacon.beam = beam; this.scene.add(this.beacon);
     }
@@ -601,7 +604,7 @@ export class View {
     if ((o.sip = (o.sip || 0) - dt) <= 0) { o.sip = 0.35; this.ring(q.x, q.z, 2.4, 0xff2fd0, 0.4); }
   }
   aimAt(f, o, time) { // the small light on whoever the picture is locked to
-    const L = o.lock, q = f.players[f.lock], hag = f.lock === f.witch.i; L.visible = !!q && f.phase === 'hunt'; if (!L.visible) return; const p = hag ? o.root.position : q; L.position.set(p.x, p.y + (hag ? 2.7 : 1.25), p.z); L.scale.setScalar((hag ? 0.34 : 0.26) * (1 + Math.sin(time * 6) * 0.12)); L.renderOrder = 9;
+    const L = o.lock, q = f.players[f.lock], hag = f.lock === f.witch.i; L.visible = !!q && f.phase === 'hunt'; o.mark.visible = L.visible && !hag; if (!L.visible) return; if (!hag) { o.mark.position.set(q.x, this.floor(q.x, q.z) + 0.07, q.z); o.mark.scale.setScalar(1.15 + Math.sin(time * 7) * 0.08); o.mark.material.opacity = 0.9; } const p = hag ? o.root.position : q; L.position.set(p.x, p.y + (hag ? 2.7 : 1.25), p.z); L.scale.setScalar((hag ? 0.34 : 0.4) * (1 + Math.sin(time * 6) * 0.12)); L.renderOrder = 9;
   }
   unbound(i) { const p = this.heroes[i].root.position; this.pillar(p.x, p.z, 3, 18, 0xff3cd8, 1.6); this.burst(p.x, p.y + 2, p.z, 0x1c0a26, 40, 14, 0.36); this.ring(p.x, p.z, 16, 0xff3a5c, 0.9); }
   knees(i) { const p = this.hag ? this.hag.root.position : this.heroes[i].root.position; if (this.hag) this.hag.clawT = this.hag.laughT = this.hag.screamT = 0; this.ring(p.x, p.z, 9, 0xffd35c, 0.8); this.pillar(p.x, p.z, 1.6, 14, 0xffd35c, 1.4); this.blood(BLOOD.dark, p.x, p.y + 2, p.z, p.x, p.z, 14, 1.3); this.stop = 0.25; }
@@ -723,15 +726,28 @@ export class View {
     this.dim = lerp(this.dim ?? 0, dark, ease(dark ? 7 : 2, dt));
     const me = f.players[this.you], far = me.cls === 'archer' ? 0.72 : 1, eye = film ? film.focus : me; // eye: what the picture is about
     this.gloom = lerp(this.gloom || 0, film ? film.gloom : witch ? (witch.open ? 0 : witch.rage ? 1 : 0.62) : 0, ease(witch ? 1.6 : 6, dt)); this.bolt = Math.max(0, (this.bolt || 0) - dt * 3.2); const crack = this.bolt > 0 ? this.bolt * (0.55 + 0.45 * Math.sin(this.bolt * 34)) : 0, c0 = this.c0 || (this.c0 = new THREE.Color());
-    s.fog.density = lerp(FOG, 0.05, this.dim) * far; s.fog.color.setHex(NIGHT).lerp(c0.setHex(0x12061a), this.gloom).multiplyScalar(1 - this.dim * 0.88); // snow is bright: without lanterns it must go properly dark
-    this.hemi.intensity = lerp(SKYLIGHT, 0.24, this.dim); this.moon.intensity = lerp(MOONLIGHT, 0.32, this.dim); s.environmentIntensity = lerp(1.6, 0.25, this.dim); this.dome.material.uniforms.uDim.value = this.dim; this.dome.material.uniforms.uEvil.value = this.gloom; this.dome.material.uniforms.uBolt.value = crack;
-    this.hemi.color.setHex(0x8fa6d8).lerp(c0.setHex(0x8a4ac0), this.gloom); this.moon.color.setHex(0xb9ccff).lerp(c0.setHex(0xff6a7a), this.gloom); this.hemi.intensity = this.hemi.intensity * (1 - this.gloom * 0.35) + crack * 3.4; this.moon.intensity *= 1 - this.gloom * 0.45; X.tick(time); this.snow.material.uniforms.uDim.value = this.dim; this.snow.material.uniforms.uC.value.copy(this.cam.position); this.snow.material.uniforms.uH.value = this.r.domElement.height;
+    // Evening first, and night by the time the Grave King comes. The weather drifts from one kind to the next
+    const day = (this.day = evening(f.t ?? 999)), sky = witch || film ? DUEL : weather(f.seed || 0, f.t || 0), W = (this.air ||= { ...sky }); if (this.airFor !== f.seed) { this.airFor = f.seed; Object.assign(W, sky); }
+    for (const k in W) W[k] = lerp(W[k], sky[k], ease(witch ? 1.2 : 0.28, dt)); const gone = this.snow.material.uniforms.uGone.value; gone.x += dt * W.fall; gone.y += dt * W.wind;
+    this.snow.geometry.setDrawRange(0, Math.round(this.q.flakes * W.flakes)); this.snow.material.uniforms.uRain.value = W.rain; this.snow.material.uniforms.uTint.value.setRGB(0.55 + day * 0.4, 0.68 + day * 0.08, 0.95 - day * 0.1);
+    this.dome.material.uniforms.uDay.value = day; this.dome.material.uniforms.uCloud.value = W.cloud; X.skyTint.value.setRGB(1 + day * 0.85, 1 + day * 0.28, 1 + day * 0.05);
+    s.fog.density = lerp(FOG * W.fog, 0.05, this.dim) * far; s.fog.color.setHex(NIGHT).lerp(c0.setHex(0x9c7a86), day).lerp(c0.setHex(0x12061a), this.gloom).multiplyScalar(1 - this.dim * 0.88); // snow is bright: without lanterns it must go properly dark
+    this.hemi.intensity = lerp((SKYLIGHT + day * 0.1) * W.light, 0.24, this.dim); this.moon.intensity = lerp((MOONLIGHT + day * 1.3) * W.light * (1 - W.cloud * 0.28), 0.32, this.dim); s.environmentIntensity = lerp(1.6, 0.25, this.dim); this.dome.material.uniforms.uDim.value = this.dim; this.dome.material.uniforms.uEvil.value = this.gloom; this.dome.material.uniforms.uBolt.value = crack;
+    this.hemi.groundColor.setHex(0x3d475f).lerp(c0.setHex(0x6b5260), day); this.hemi.color.setHex(0x8fa6d8).lerp(c0.setHex(0xd9a9b4), day).lerp(c0.setHex(0x8a4ac0), this.gloom); this.moon.color.setHex(0xb9ccff).lerp(c0.setHex(0xffa766), day).lerp(c0.setHex(0xff6a7a), this.gloom); this.hemi.intensity = this.hemi.intensity * (1 - this.gloom * 0.35) + crack * 3.4; this.moon.intensity *= 1 - this.gloom * 0.45; X.tick(time); this.snow.material.uniforms.uDim.value = this.dim; this.snow.material.uniforms.uC.value.copy(this.cam.position); this.snow.material.uniforms.uH.value = this.r.domElement.height;
 
     if (!film) this.tend(f, dt); f.players.forEach((p, i) => this.drawHero(this.heroes[i], p, dt, time));
     this.heroes.forEach((h, i) => {
       const gone = f.players[i].st === 'ghost' && me.st !== 'ghost' && (f.phase === 'play' || f.phase === 'hunt') && !film || (!film && (f.players[i].st === 'safe' || witch?.i === i)); // the dead see each other
       h.root.visible = !gone && !f.players[i].hidden;
-      if (h.tag) h.tag.visible = !film &&  this.cam.position.distanceTo(h.root.position) < (this.dim > 0.5 ? 14 : 60);
+      if (h.tag) {
+        const p = f.players[i], away = this.cam.position.distanceTo(h.root.position), show = !film && !gone && !p.hide && p.st !== 'ghost' && (!!witch || f.boss), big = show ? Math.min(2.4, Math.max(1, away / 9)) : 1, prey = f.lock === i ? 1.25 : 1, [back, fill] = h.life;
+        h.tag.visible = !film && away < (this.dim > 0.5 ? 14 : 60); h.tag.scale.set(2.9 * big, 0.58 * big, 1); h.tag.position.y = 2.72 + 0.3 * big; back.visible = fill.visible = show; h.tag.material.depthTest = !show; h.tag.renderOrder = show ? 9 : 0;
+        if (show) {
+          const k = Math.min(1, Math.max(0, p.hp)), w = 1.35 * big * prey, t = 0.17 * big * prey, y = 2.66 + 0.04 * big; h.shown = lerp(h.shown ?? k, k, ease(10, dt)); const s1 = Math.max(0.001, h.shown);
+          back.scale.set(w + 0.09 * big, t + 0.09 * big, 1); fill.scale.set(w * s1, t, 1); fill.center.x = 0.5 / s1; back.position.y = fill.position.y = y; // it shrinks towards its left end
+          fill.material.color.setHex(k > 0.55 ? 0x39d67c : k > 0.28 ? 0xffc23c : 0xff4a3c); back.material.color.setHex(p.st === 'down' && Math.sin(time * 9) > 0 ? 0xb01812 : 0x05060f);
+        }
+      }
     });
 
     this.drawWitch(f, dt, time); this.drawStorm(f, dt, time);
@@ -836,10 +852,10 @@ export class View {
     this.close = witch && !film ? lerp(this.close ?? 1, near, near < (this.close ?? 1) ? 1 : ease(5, dt)) : 1; const x = px - fx * cp * dist * this.close, z = pz - fz * cp * dist * this.close;
     this.cam.position.set(x, Math.max(py + Math.sin(pitch) * dist + (1 - this.close) * (mine ? 3 : 1.6), height(x, z) + 0.5), z);
     if (!film && f.shake > 0) this.cam.position.add(new THREE.Vector3((Math.random() - 0.5) * f.shake, (Math.random() - 0.5) * f.shake, 0));
-    const wide = (this.fov || 62) + (film ? 0 : witch ? 5 + (this.fear || 0) * 7 + (mine && this.hag ? Math.min(13, Math.max(0, (this.hag.sp || 0) - 4) * 1.5) : 0) : 0); if (Math.abs(this.cam.fov - wide) > 0.05) { this.cam.fov = film ? this.cam.fov : lerp(this.cam.fov, wide, ease(3, dt)); this.cam.updateProjectionMatrix(); } // a wider view feels faster
+    const wide = (this.fov || 62) + (film ? 0 : witch ? 5 + (this.fear || 0) * 7 + (mine && this.hag ? Math.min(6, Math.max(0, (this.hag.sp || 0) - 4) * 0.7) : 0) : 0); if (Math.abs(this.cam.fov - wide) > 0.05) { this.cam.fov = film ? this.cam.fov : lerp(this.cam.fov, wide, ease(3, dt)); this.cam.updateProjectionMatrix(); } // a wider view feels faster
     if (this.stop > 0 || this.cam.zoom !== 1) { this.stop = Math.max(0, (this.stop || 0) - dt); this.cam.zoom = film ? 1 : 1 + Math.min(0.07, this.stop * 0.45); this.cam.updateProjectionMatrix(); } // a good hit jolts the picture closer
     this.cam.lookAt(px + fx * 6, py - Math.sin(pitch) * 6, pz + fz * 6);
-    if (mine && this.hag?.f?.bank && !film) this.cam.rotateZ(this.hag.f.bank * 0.14); // the picture leans with her
+    if (mine && this.hag?.f?.bank && !film) this.cam.rotateZ(this.hag.f.bank * 0.05); // the picture leans with her
     if (film) film.camera(this.cam, f.shake);
     if (film) this.mine.position.set(eye.x + (this.cam.position.x - eye.x) * 0.3, eye.y + 2.6, eye.z + (this.cam.position.z - eye.z) * 0.3); else this.mine.position.set(me.x - fx, me.y + 2.8, me.z - fz);
     this.mine.intensity = film ? 16 * (1 - this.gloom * 0.6) : me.light ? 30 : 6; this.mine.distance = film ? 15 : me.light ? 24 : me.cls === 'archer' ? 19 : 13;
@@ -875,7 +891,7 @@ export class View {
     const low = this.least; this.sharpness(low); const least = time(), k = (low / this.maxSharp) ** 2, per = Math.max(0.01, (full - least) / (1 - k)), rest = full - per; this.took.push(least);
     this.sharpness(Math.min(this.maxSharp, Math.max(least < 20 ? this.maxSharp * 0.8 : low, this.maxSharp * Math.sqrt(Math.max(0, goal - rest) / per)))); // a card that is still waking up looks slower than it is, so only a really slow one starts low if (least > 27) this.onSlow?.();
   }
-  get least() { return Math.min(this.maxSharp, Math.max(0.6, this.maxSharp * 0.5)); }
+  get least() { return Math.min(this.maxSharp, this.low ? Math.max(0.6, this.maxSharp * 0.375) : Math.max(0.65, this.maxSharp * 0.4)); }
   // Draws fewer pixels when frames come late, more again when there is room. A screen shows 60 or 30 and nothing between,
   // so a small step down can seem to do nothing: it keeps going down until frames come on time, then climbs back to what holds
   pace(dt) {

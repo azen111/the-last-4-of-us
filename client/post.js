@@ -23,21 +23,25 @@ export class Post {
     this.up = pass({ t: { value: null }, px: { value: new THREE.Vector2() } }, `varying vec2 v; uniform sampler2D t; uniform vec2 px;
       void main() { vec3 c = texture2D(t, v).rgb * 0.25; for (int i = 0; i < 4; i++) { vec2 o = vec2(i < 2 ? -1.0 : 1.0, i % 2 == 0 ? -1.0 : 1.0); c += texture2D(t, v + o * px).rgb * 0.0625 + texture2D(t, v + vec2(o.x * float(i % 3 == 0), o.y * float(i % 3 != 0)) * px).rgb * 0.125; }
         gl_FragColor = vec4(c, 1.0); }`, { blending: THREE.AdditiveBlending, transparent: true });
-    this.mix = pass({ t: { value: null }, b: { value: null }, time: { value: 0 }, evil: { value: 0 }, fear: { value: 0 }, px: { value: new THREE.Vector2() }, crisp: { value: 0 }, soft: { value: samples ? 0 : 1 } }, `varying vec2 v; uniform sampler2D t, b; uniform vec2 px; uniform float time, evil, fear, crisp, soft;
+    this.mix = pass({ t: { value: null }, b: { value: null }, time: { value: 0 }, evil: { value: 0 }, fear: { value: 0 }, px: { value: new THREE.Vector2() }, crisp: { value: 0 }, soft: { value: samples ? 0 : 1 }, small: { value: 0 } }, `varying vec2 v; uniform sampler2D t, b; uniform vec2 px; uniform float time, evil, fear, crisp, soft, small;
       const vec3 W = vec3(0.3, 0.6, 0.1); vec3 tone(vec2 u) { vec3 c = texture2D(t, u).rgb; return c / (1.0 + c); } float lum(vec2 o) { return dot(tone(v + o * px), W); }
+      vec3 keen(vec2 u) { // enlarges a smaller picture without going soft: weighs the sixteen pixels round each point, in five looks
+        vec2 s = u / px, c = floor(s - 0.5) + 0.5, f = s - c, w0 = f * (-0.5 + f * (1.0 - 0.5 * f)), w1 = 1.0 + f * f * (-2.5 + 1.5 * f), w2 = f * (0.5 + f * (2.0 - 1.5 * f)), w3 = f * f * (-0.5 + 0.5 * f), w = w1 + w2, m = (c + w2 / w) * px, a = (c - 1.0) * px, b = (c + 2.0) * px;
+        vec4 r = vec4(tone(vec2(m.x, a.y)), 1.0) * w.x * w0.y + vec4(tone(vec2(a.x, m.y)), 1.0) * w0.x * w.y + vec4(tone(m), 1.0) * w.x * w.y + vec4(tone(vec2(b.x, m.y)), 1.0) * w3.x * w.y + vec4(tone(vec2(m.x, b.y)), 1.0) * w.x * w3.y;
+        vec3 k = clamp(r.rgb / r.a, 0.0, 0.985); return k / (1.0 - k); }
       void main() {
         vec2 c = v - 0.5; float r = dot(c, c);
         vec2 bend = c * r * 0.03 * fear; // when the witch is close the edges of the picture split
-        vec3 col = fear > 0.01 ? vec3(texture2D(t, v - bend).r, texture2D(t, v).g, texture2D(t, v + bend).b) : texture2D(t, v).rgb;
+        vec3 col = fear > 0.01 ? vec3(texture2D(t, v - bend).r, texture2D(t, v).g, texture2D(t, v + bend).b) : small > 0.5 ? keen(v) : texture2D(t, v).rgb; float edge = 0.0;
         if (soft > 0.5) { // smooths jagged edges: finds which way an edge runs and blends along it
           float a = lum(vec2(-0.5, -0.5)), b1 = lum(vec2(0.5, -0.5)), d = lum(vec2(-0.5, 0.5)), e = lum(vec2(0.5, 0.5)), m = dot(col / (1.0 + col), W), lo = min(m, min(min(a, b1), min(d, e))), hi = max(m, max(max(a, b1), max(d, e)));
-          if (hi - lo > max(0.02, hi * 0.11)) {
+          if (hi - lo > max(0.03, hi * 0.17)) { edge = smoothstep(0.17, 0.5, (hi - lo) / hi);
             vec2 dir = vec2(-((a + b1) - (d + e)), (a + d) - (b1 + e)); dir = clamp(dir / (min(abs(dir.x), abs(dir.y)) + max((a + b1 + d + e) * 0.03, 0.004)), -8.0, 8.0) * px;
             vec3 p = (tone(v - dir / 6.0) + tone(v + dir / 6.0)) * 0.5, q = p * 0.5 + (tone(v - dir * 0.5) + tone(v + dir * 0.5)) * 0.25; float l = dot(q, W); if (l < lo || l > hi) q = p;
             col = q / max(vec3(0.02), 1.0 - q);
           }
         }
-        if (crisp > 0.01) { vec3 n = min(texture2D(t, v + vec2(px.x, 0.0)).rgb, 4.0) + min(texture2D(t, v - vec2(px.x, 0.0)).rgb, 4.0) + min(texture2D(t, v + vec2(0.0, px.y)).rgb, 4.0) + min(texture2D(t, v - vec2(0.0, px.y)).rgb, 4.0); vec3 k = min(col, 4.0); col += clamp((k - n * 0.25) * crisp, -0.25 * k, 0.25 * k); } // wins back detail when drawn smaller
+        if (crisp > 0.01) { vec3 n = min(texture2D(t, v + vec2(px.x, 0.0)).rgb, 4.0) + min(texture2D(t, v - vec2(px.x, 0.0)).rgb, 4.0) + min(texture2D(t, v + vec2(0.0, px.y)).rgb, 4.0) + min(texture2D(t, v - vec2(0.0, px.y)).rgb, 4.0); vec3 k = min(col, 4.0); col += clamp((k - n * 0.25) * crisp * (1.0 - 0.75 * edge), -0.22 * k, 0.22 * k); } // wins back detail when drawn smaller
         col += texture2D(b, v).rgb * (0.24 + evil * 0.12);
         gl_FragColor = vec4(col, 1.0);
         #include <tonemapping_fragment>
@@ -65,7 +69,7 @@ export class Post {
     const auto = r.autoClear, sh = r.shadowMap.autoUpdate; r.autoClear = false; r.shadowMap.autoUpdate = false;
     C.forEach((c, i) => { const from = i ? C[i - 1] : this.main; D.t.value = from.texture; D.px.value.set(1 / from.width, 1 / from.height); D.first.value = i ? 0 : 1; this.go(this.down, c); });
     for (let i = C.length - 1; i > 0; i--) { U.t.value = C[i].texture; U.px.value.set(1 / C[i].width, 1 / C[i].height); this.go(this.up, C[i - 1]); }
-    X.t.value = this.main.texture; X.b.value = C[0].texture; X.time.value = time; X.evil.value = evil; X.fear.value = fear; X.px.value.set(1 / this.w, 1 / this.h); X.crisp.value = this.scale < 1 ? 0.55 : 0;
+    X.t.value = this.main.texture; X.b.value = C[0].texture; X.time.value = time; X.evil.value = evil; X.fear.value = fear; X.px.value.set(1 / this.w, 1 / this.h); X.crisp.value = this.scale < 0.98 ? 0.62 : 0.42; X.small.value = this.scale < 0.98 ? 1 : 0;
     this.go(this.mix, null); r.autoClear = auto; r.shadowMap.autoUpdate = sh;
   }
 }

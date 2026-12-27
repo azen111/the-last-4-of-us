@@ -44,7 +44,7 @@ export const Hunt = {
       return;
     }
     this.botsAct();
-    for (const p of this.runners) { this.tickPlayer(p); if (h.fell > 0) return; }
+    for (const p of this.runners) { const x = p.x, z = p.z; this.tickPlayer(p); p.goX = (p.goX || 0) * 0.8 + ((p.x - x) / STEP) * 0.2; p.goZ = (p.goZ || 0) * 0.8 + ((p.z - z) / STEP) * 0.2; if (h.fell > 0) return; }
     this.tickWitch(w, h);
     this.tickEnemies(); this.tickShots(); this.tickLobs(); this.tickMagic(); this.tickTraps(h); this.tickCuts(h);
     if (h.fell > 0) return;
@@ -93,11 +93,12 @@ export const Hunt = {
       if (h.stun <= 0) { h.crit = false; if (!h.woke) { h.woke = true; this.emit('scream', w.i); } }
       return;
     }
-    const c = h.claw, up = this.runners.filter((p) => p.st === 'up'), C = WITCH.claw;
+    const c = h.claw, up = this.runners.filter((p) => p.st === 'up'), C = WITCH.claw, aid = w.bot ? null : WITCH.help;
     if (c) {
+      if (aid && c.prey?.st === 'up' && c.prey.safeT <= 0 && c.t > aid.let) c.yaw += Math.max(-aid.follow * STEP, Math.min(aid.follow * STEP, angDiff(yawTo(w, c.prey), c.yaw))); // a hero in the middle of a roll is not followed
       if ((c.t -= STEP) > 0) return;
       h.claw = null;
-      for (const p of up) if (dist(w, p) < C.reach && Math.abs(angDiff(yawTo(w, p), c.yaw)) < C.arc) this.strike(w, p, C.dmg * (c.n === 2 ? C.both : 1), C.push * (c.n === 2 ? 1.5 : 1));
+      for (const p of up) if (dist(w, p) < C.reach && Math.abs(angDiff(yawTo(w, p), c.yaw)) < C.arc + (aid ? aid.arc : 0)) this.strike(w, p, C.dmg * (c.n === 2 ? C.both : 1), C.push * (c.n === 2 ? 1.5 : 1));
     } else if (h.nova) { if ((h.nova.left -= STEP) <= 0) { h.nova = null; if (h.rage) { this.waves.push({ x: w.x, z: w.z, d: 1, hit: new Set([w.i]) }); this.emit('wave', r2(w.x), r2(w.z), ENEMIES.boss.wave.speed, ENEMIES.boss.wave.reach); } } }
     else if (h.reap) this.tickReap(w, h, up);
     if (h.claw || h.nova || h.reap) return;
@@ -108,14 +109,14 @@ export const Hunt = {
     if (this.tickDevour(w, h)) return;
     const aim = (range, cone) => up.filter((p) => dist(w, p) < range && Math.abs(angDiff(yawTo(w, p), w.yaw)) < cone).sort((x, y) => Math.abs(angDiff(yawTo(w, x), w.yaw)) - Math.abs(angDiff(yawTo(w, y), w.yaw)))[0];
     if (w.want > 0 && w.atkCd <= 0) {
-      const t = aim(C.reach + C.lunge, 1.3), far = t ? Math.min(C.lunge, dist(w, t) - 2.2) : 0, n = this.t - h.swungAt > C.forget ? 0 : (h.swipe + 1) % 3;
+      const lunge = C.lunge + (aid ? aid.lunge : 0), t = aim(C.reach + lunge, aid ? aid.cone : 1.3), far = t ? Math.min(lunge, dist(w, t) - 2.2) : 0, n = this.t - h.swungAt > C.forget ? 0 : (h.swipe + 1) % 3;
       w.want = 0; h.swipe = n; h.swungAt = this.t; w.atkCd = n === 2 ? C.rest : C.cd; // right hand, left hand, then both, and then she must breathe
-      h.claw = { t: n === 2 ? C.slow : C.windup, yaw: t ? yawTo(w, t) : w.yaw, n };
+      h.claw = { t: n === 2 ? C.slow : C.windup, yaw: t ? yawTo(w, t) : w.yaw, n, prey: t };
       if (far > 0.4) { w.dash = h.claw.t; w.dx = (-Math.sin(h.claw.yaw) * far) / w.dash; w.dz = (-Math.cos(h.claw.yaw) * far) / w.dash; }
       this.emit('claw', w.i, r2(h.claw.yaw), h.claw.t, n);
     } else if (w.hexed > 0 && w.spCd <= 0) {
       w.hexed = 0;
-      const H = WITCH.hex, t = aim(H.range, 0.5), o = t ? { x: t.x, z: t.z } : { x: w.x - Math.sin(w.yaw) * 14, z: w.z - Math.cos(w.yaw) * 14 };
+      const H = WITCH.hex, t = aim(H.range, aid ? aid.hex : 0.5), ahead = aid ? aid.lead * H.windup : 0, o = t ? { x: t.x + (t.goX || 0) * ahead, z: t.z + (t.goZ || 0) * ahead } : { x: w.x - Math.sin(w.yaw) * 14, z: w.z - Math.cos(w.yaw) * 14 };
       w.spCd = H.cd; this.curse(H.windup, o.x, o.z, H.r, H.dmg);
       this.emit('hex', w.i, r2(o.x), r2(o.z), H.r, H.windup);
     }
@@ -128,7 +129,7 @@ export const Hunt = {
   // The scythe: she chooses when it falls, so a hero who rolls too soon is caught
   tickReap(w, h, up) {
     const o = h.reap, K = WITCH.reap; o.t += STEP;
-    if (!o.fall) { if (o.t >= K.max || (o.t >= K.min && (o.go || w.want > 0))) { const t = up.filter((p) => dist(w, p) < K.reach + 5).sort((a, b) => Math.abs(angDiff(yawTo(w, a), w.yaw)) - Math.abs(angDiff(yawTo(w, b), w.yaw)))[0]; o.fall = K.fall; o.yaw = t && Math.abs(angDiff(yawTo(w, t), w.yaw)) < 0.8 ? yawTo(w, t) : w.yaw; w.want = 0; this.emit('reap', w.i, r2(o.yaw), K.fall); } return; }
+    if (!o.fall) { if (o.t >= K.max || (o.t >= K.min && (o.go || w.want > 0))) { const t = up.filter((p) => dist(w, p) < K.reach + 5).sort((a, b) => Math.abs(angDiff(yawTo(w, a), w.yaw)) - Math.abs(angDiff(yawTo(w, b), w.yaw)))[0]; o.fall = K.fall; o.yaw = t && Math.abs(angDiff(yawTo(w, t), w.yaw)) < (w.bot ? 0.8 : WITCH.help.reap) ? yawTo(w, t) : w.yaw; w.want = 0; this.emit('reap', w.i, r2(o.yaw), K.fall); } return; }
     if ((o.fall -= STEP) > 0) return;
     h.reap = null; w.atkCd = K.rest;
     for (const p of up) if (dist(w, p) < K.reach && Math.abs(angDiff(yawTo(w, p), o.yaw)) < K.arc) this.strike(w, p, K.dmg, K.push);
@@ -167,8 +168,10 @@ export const Hunt = {
     if (name === 'nova') { h.nova = { left: k.windup }; w.fx = w.fz = w.dash = w.run = 0; this.curse(k.windup, w.x, w.z, k.r, k.dmg); this.emit('nova', w.i, k.r, k.windup); }
     if (name === 'shades') for (let i = 0; i < k.count; i++) { const a = this.rand() * 6.28; this.addEnemy('shade', w.x + Math.cos(a) * 5, w.z + Math.sin(a) * 5); }
     if (name === 'blink') {
-      w.dash = k.time; w.dx = (-Math.sin(w.yaw) * k.len) / k.time; w.dz = (-Math.cos(w.yaw) * k.len) / k.time;
-      this.emit('blink', w.i, r2(w.yaw), k.len);
+      const off = (p) => Math.abs(angDiff(yawTo(w, p), w.yaw)), t = w.bot ? null : this.runners.filter((p) => p.st === 'up' && dist(w, p) < 26 && off(p) < WITCH.help.rush).sort((a, b) => off(a) - off(b))[0]; // a person rushes at the hero they look at, and stops beside them
+      const yaw = t ? yawTo(w, t) : w.yaw, len = t ? Math.max(3, Math.min(k.len, dist(w, t) - 2.4)) : k.len;
+      w.dash = k.time; w.dx = (-Math.sin(yaw) * len) / k.time; w.dz = (-Math.cos(yaw) * len) / k.time;
+      this.emit('blink', w.i, r2(yaw), r2(len));
     }
     return true;
   },
