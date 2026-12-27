@@ -187,12 +187,7 @@ export class View {
 
     if (await tell(0.35)) return false;
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), v = new THREE.Vector3(), sc = new THREE.Vector3();
-    const place = (geo, mat, list, sink = 0, split = false) => {
-      if (split) { // one mesh per part of the island, so whatever is out of sight is not drawn
-        const cells = new Map(); for (const o of list) { const k = Math.floor((o.x + 105) / 53) * 9 + Math.floor((o.z + 105) / 53); if (!cells.has(k)) cells.set(k, []); cells.get(k).push(o); }
-        for (const l of cells.values()) place(geo, mat, l, sink);
-        this.trash.push({ geometry: geo }); return null;
-      }
+    const place = (geo, mat, list, sink = 0) => {
       const im = new THREE.InstancedMesh(geo, mat, list.length);
       list.forEach((o, i) => im.setMatrixAt(i, m4.compose(v.set(o.x, height(o.x, o.z) - sink, o.z), q.setFromAxisAngle(up, o.yaw || 0), sc.setScalar(o.s || 1))));
       im.castShadow = im.receiveShadow = true;
@@ -201,9 +196,15 @@ export class View {
     };
     this.far = M.horizon(); s.add(this.far); this.trash.push(this.far); // hills and ruins out in the haze, where nobody can go
     const scenery = X.seeThrough(X.solidMaterial({}, true)); this.trash.push({ geometry: { dispose() {} }, material: scenery });
-    for (const k in M.PROPS) if (k !== 'lantern') place(M.PROPS[k](), scenery, world.props.filter((o) => o.kind === k), 0.1, true);
+    { // All that stands in one part of the island is a single piece. Each piece takes a phone's processor time, however small it is, and what is out of sight is not drawn
+      const cells = new Map(), shape = {}, still = X.seeThrough(X.solidMaterial({}, true, true)); this.trash.push({ geometry: { dispose() {} }, material: still });
+      for (const k in M.PROPS) if (k !== 'lantern') { shape[k] = M.PROPS[k](); for (const o of world.props) if (o.kind === k) { const c = Math.floor((o.x + 105) / 53) * 9 + Math.floor((o.z + 105) / 53); if (!cells.has(c)) cells.set(c, []); cells.get(c).push(o); } }
+      for (const l of cells.values()) { const o = new THREE.Mesh(M.bake(l.map((p) => ({ g: shape[p.kind], x: p.x, y: height(p.x, p.z) - 0.1, z: p.z, yaw: p.yaw || 0, s: p.s || 1 }))), still); o.castShadow = o.receiveShadow = true; o.matrixAutoUpdate = false; s.add(o); this.trash.push({ geometry: o.geometry }); }
+      for (const k in shape) shape[k].dispose();
+    }
     const posts = world.lanterns.map((l) => ({ ...l, yaw: Math.atan2(l.z, -l.x) }));
     place(M.PROPS.lantern(), scenery, posts);
+    s.children.at(-1).customDepthMaterial = new THREE.MeshDepthMaterial(); this.trash.push({ geometry: { dispose() {} }, material: s.children.at(-1).customDepthMaterial });
     this.glass = X.seeThrough(new THREE.MeshBasicMaterial({ color: 0xffc56b }), 4.2, 5.0);
     place(M.lanternGlass(), this.glass, posts).castShadow = false;
     this.lamps = posts.map((l) => new THREE.Vector3(l.x + Math.cos(l.yaw) * 0.72, height(l.x, l.z) + 2.6, l.z - Math.sin(l.yaw) * 0.72));
@@ -814,7 +815,7 @@ export class View {
       m4.makeScale(z, z, z).setPosition(b.x, b.y, b.z);
       this.bits.setMatrixAt(i, m4); this.bits.setColorAt(i, c.set(b.color));
     }
-    this.bitN = this.bitList.length; this.bits.instanceMatrix.needsUpdate = true; this.bits.instanceColor.needsUpdate = true;
+    if (this.bitN || this.bitList.length) this.bits.instanceMatrix.needsUpdate = this.bits.instanceColor.needsUpdate = true; this.bitN = this.bitList.length; this.bits.count = Math.min(BITS, this.bitN);
     this.effects = this.effects.filter((e) => { e.t += dt; if (e.t >= e.len) { s.remove(e.o); if (typeof e.end === 'function') e.end(); else { if (!e.end) e.o.geometry.dispose(); e.o.material.dispose(); } return false; } e.f(e.t / e.len); return true; });
     this.boom = Math.max(0, this.boom - dt * 110);
     if (this.boom > 0) { this.flash.color.setHex(0xff8a3c); this.flash.intensity = this.boom; } else { this.flash.color.setHex(this.evil > 0.4 ? 0xb03cff : 0x6fdcff); this.flash.position.set(0, 5.5, 2); this.flash.intensity = this.gateGlow * (1 - (this.sunk || 0)); }
@@ -853,7 +854,7 @@ export class View {
   // The point the camera follows: a soft step behind the hero, and calmer still up and down, so bumps and quick turns do not shake the picture
   trail(me, dt) {
     if (!me) { this.at = null; return this.heroes[this.you].root.position; } const o = this.at, far = o ? Math.hypot(me.x - o.x, me.z - o.z) : 9; if (far > 4) return (this.at = { x: me.x, y: me.y, z: me.z });
-    const k = ease(13, dt); o.x += (me.x - o.x) * k; o.z += (me.z - o.z) * k; o.y += (me.y - o.y) * ease(Math.abs(me.y - o.y) > 1.6 ? 14 : 7, dt); return o;
+    const k = ease(20, dt); o.x += (me.x - o.x) * k; o.z += (me.z - o.z) * k; o.y += (me.y - o.y) * ease(Math.abs(me.y - o.y) > 1.6 ? 16 : 9, dt); return o;
   }
   aimMoon(me) { // moves in whole shadow pixels, so shadow edges do not crawl as you walk
     const t = this.moon.target.position.set(me.x, me.y, me.z);
@@ -888,14 +889,14 @@ export class View {
     if (dt > 0.2 || this.clock < (this.calm || 0)) return;
     const a = (this.times ||= []); a.push(dt); if (a.length < 60) return; this.times = [];
     const avg = a.reduce((x, y) => x + y, 0) / a.length;
-    // As few pixels as allowed and still under about 33 pictures a second: small things go, one step at a time, for the rest of the match
-    if (avg > 1 / 33 && this.ratio <= this.least * 1.02) { if (++this.heavy >= 2 && this.lean < 2) { this.heavy = 0; this.lean++; this.mist.forEach((o) => { o.visible = false; }); if (this.lean > 1 && this.grass) this.grass.visible = false; } } else this.heavy = 0;
+    const floor = this.low && avg < 1 / 38 ? Math.max(this.least, Math.min(this.maxSharp, 1)) : this.least; // on a phone a clear picture beats the last few pictures a second
+    // As few pixels as allowed and still under about 45 pictures a second: small things go, one step at a time, for the rest of the match
+    if (avg > 1 / 45 && this.ratio <= floor * 1.02) { if (++this.heavy >= 2 && this.lean < 2) { this.heavy = 0; this.lean++; this.mist.forEach((o) => { o.visible = false; }); if (this.lean > 1 && this.grass) this.grass.visible = false; } } else this.heavy = 0;
     const late = a.filter((d) => d > 1 / 60 * 1.45).length / a.length, p = this.probe; this.probe = null;
     if (p?.down && avg > p.avg * 0.98 && this.ratio <= this.least * 1.02) { this.sharpness(p.ratio); this.rest = this.clock + 45; if (avg > 1 / 27) this.onSlow?.(); return; } // fewer pixels did not help, or something holds it at 30: put them back
     if (p && !p.down && late > 0.12) { this.sharpness(p.ratio); this.top = p.ratio; this.good = 0; return; } // one step too far
-    const floor = this.low && avg < 1 / 38 ? Math.max(this.least, Math.min(this.maxSharp, 1.1)) : this.least; // on a phone a clear picture beats the last few pictures a second
     if (late > 0.15) { this.good = 0; if (this.clock > (this.rest || 0) && this.ratio > floor * 1.02) { this.top = Math.min(this.top ?? this.maxSharp, this.ratio * 0.95); this.probe = { down: 1, avg: p?.down ? p.avg : avg, ratio: p?.down ? p.ratio : this.ratio }; this.sharpness(Math.max(floor, this.ratio * 0.84)); } return; }
-    if (late < 0.06 && ++this.good >= 4 && this.ratio < (this.top ?? this.maxSharp) * 0.99) { this.good = 0; this.probe = { ratio: this.ratio }; this.sharpness(Math.min(this.top ?? this.maxSharp, this.ratio * 1.1)); }
+    if (late < 0.04 && ++this.good >= 10 && (this.climbs || 0) < 2 && this.ratio < (this.top ?? this.maxSharp) * 0.95) { this.good = 0; this.climbs = (this.climbs || 0) + 1; this.probe = { ratio: this.ratio }; this.sharpness(Math.min(this.top ?? this.maxSharp, this.ratio * 1.27)); } // new picture sizes take a moment to set up, which shows as a hitch: twice in a match, no more
   }
 
   // Every figure side by side: ?scene=figures. One hero moving, as a strip of frames: &who=knight&do=run

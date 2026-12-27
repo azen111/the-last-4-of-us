@@ -30,7 +30,7 @@ view.onSlow = () => { if (gfx === 'auto' && auto > 0) save('l4level', auto - 1);
 
 const G = { ws: null, code: '', room: null, on: false, players: [], you: 0, world: null, snaps: [], last: null, body: null, pend: [], seq: 0, acc: 0, err: { x: 0, y: 0, z: 0 }, offset: null, shake: 0, over: false, time: 0, begun: 0, held: false, lag: 0.12, late: [], play: null };
 const cam = { yaw: 0, pitch: 0.13, dist: handheld ? 6.5 : 6.2 };
-const keys = {}, pad = { x: 0, z: 0, attack: false, special: false, use: false, jump: false };
+const keys = {}, pad = { x: 0, z: 0, attack: false, special: false, use: false, jump: false, tap: { attack: 0, special: 0, jump: 0 } };
 let sens = Number(saved('l4sens', 1)) || 1, muted = saved('l4mute', '0') === '1';
 window.game = { get scene() { return query.get('scene') === 'figures' ? 'figures' : G.on ? 'play' : 'menu'; }, get state() { return G.last; }, G, cam, view };
 
@@ -162,7 +162,8 @@ const once = (key, text) => { if (!(G.told ||= {})[key]) { G.told[key] = 1; H.to
 function event(k, a, b, c, d, e, f, g) {
   if (!G.on) return;
   const S = A.play;
-  if (k === 'atk') { view.attack(a, b, c); const h = HEROES[G.players[a].cls]; if (h.attack.type === 'melee') S.swing(nearHero(a)); }
+  if (k === 'atk' && a === G.you && (G.shown = (G.shown || []).filter((t) => G.time - t < 1.2)).length) { G.shown.shift(); const h = view.heroes[a]; h.face = b; if (c !== undefined) G.blow = c; } // already shown when the button was pressed
+  else if (k === 'atk') { if (a === G.you) { G.hitAt = G.time; G.blow = c; } view.attack(a, b, c); const h = HEROES[G.players[a].cls]; if (h.attack.type === 'melee') S.swing(nearHero(a)); }
   else if (k === 'shot') { view.shot(a, b, c, d, e, f, g); S[b === 'bolt' ? 'bolt' : b === 'pierce' ? 'pierce' : 'arrow'](near(c, d)); }
   else if (k === 'shotend') view.shotEnd(a, b, c);
   else if (k === 'hit') { view.hit(a, c); const o = view.enemies.get(a); if (o) { const n = near(o.root.position.x, o.root.position.z); S.hit(n); S.gore(n); } }
@@ -171,7 +172,7 @@ function event(k, a, b, c, d, e, f, g) {
   else if (k === 'rise') view.rise(a, c, d);
   else if (k === 'swing') { const o = view.enemies.get(a); if (o) o.swing = 0.6; }
   else if (k === 'blast') { view.blast(b, c, d); S.blast(near(b, c)); if (near(b, c) > 0.7) G.shake = Math.max(G.shake, 0.25); }
-  else if (k === 'cast') { view.cast(a, G.last ? (a === G.you ? cam.yaw : G.last.P[a][3]) : 0); S.charge(nearHero(a), HEROES[G.players[a].cls].special.wind); }
+  else if (k === 'cast') { if (a === G.you) G.castT = G.time + HEROES[G.players[a].cls].special.wind; view.cast(a, G.last ? (a === G.you ? cam.yaw : G.last.P[a][3]) : 0); S.charge(nearHero(a), HEROES[G.players[a].cls].special.wind); }
   else if (k === 'loose') view.loose(a, b);
   else if (k === 'heal') { view.heal(a, b); S.heal(nearHero(a)); }
   else if (k === 'dash') { view.dash(a, b, c); S.dash(nearHero(a)); }
@@ -291,39 +292,52 @@ const look = (dx, dy, k = 0.0026) => {
   document.addEventListener('pointerlockchange', () => { if (had && !document.pointerLockElement && !busy() && $('chat').hidden) $('pause').hidden = false; had = !!document.pointerLockElement; pad.attack = false; });
 }
 { // fingers
-  let stick = null, eye = null, ex = 0, ey = 0;
-  const move = (t) => { const r = $('stick').getBoundingClientRect(); let x = (t.clientX - r.left - r.width / 2) / (r.width / 2), y = (t.clientY - r.top - r.height / 2) / (r.height / 2); const d = Math.hypot(x, y); if (d > 1) { x /= d; y /= d; } { const D = Math.min(1, d), k = D < 0.12 ? 0 : Math.min(1, ((D - 0.12) / 0.76) ** 1.25) / D; pad.x = x * k; pad.z = -y * k; } $('stick').firstChild.style.transform = `translate(${x * r.width * 0.3}px, ${y * r.width * 0.3}px)`; $('stick').classList.add('on'); };
+  let stick = null; const eyes = new Map(), at = { x: 0, y: 0, r: 60, dx: 0, dy: 0 }; // eyes: every finger that turns the camera · at: where the stick stands. Its place is measured once, when the thumb lands
+  const place = () => { $('stick').style.transform = `translate3d(${at.dx}px, ${at.dy}px, 0)`; };
+  const move = (t) => {
+    let x = (t.clientX - at.x) / at.r, y = (t.clientY - at.y) / at.r; const d = Math.hypot(x, y), far = d - 1.3;
+    if (far > 0) { const mx = (x / d) * far * at.r, my = (y / d) * far * at.r; at.x += mx; at.y += my; at.dx += mx; at.dy += my; place(); } // a thumb that slides far pulls the stick along, so turning back answers at once
+    if (d > 1) { x /= d; y /= d; }
+    const D = Math.min(1, d), k = D < 0.09 ? 0 : Math.min(1, ((D - 0.09) / 0.69) ** 1.15) / D; pad.x = x * k; pad.z = -y * k;
+    $('stick').firstChild.style.transform = `translate3d(${x * at.r * 0.6}px, ${y * at.r * 0.6}px, 0)`;
+  };
   // The stick jumps to wherever the thumb lands
-  const plant = (t) => { const s = $('stick'); s.style.transform = ''; const r = s.getBoundingClientRect(), hw = r.width / 2, x = Math.min(innerWidth - hw - 6, Math.max(hw + 6, t.clientX)), y = Math.min(innerHeight - hw - 6, t.clientY); s.style.transform = `translate(${x - r.left - hw}px, ${y - r.top - hw}px)`; };
+  const plant = (t) => { const s = $('stick'); s.style.transform = ''; const r = s.getBoundingClientRect(), hw = r.width / 2; at.r = hw; at.x = Math.min(innerWidth - hw - 6, Math.max(hw + 6, t.clientX)); at.y = Math.min(innerHeight - hw - 6, t.clientY); at.dx = at.x - r.left - hw; at.dy = at.y - r.top - hw; place(); s.classList.add('on'); };
+  // A slow drag aims finely, a quick swipe turns further
+  const swipe = (o, t, now) => {
+    let dx = t.clientX - o.x, dy = t.clientY - o.y; if (!o.moved) { o.moved = true; dx = Math.max(-5, Math.min(5, dx)); dy = Math.max(-5, Math.min(5, dy)); } // phones hold back the first bit of a drag and then send it all at once
+    const v = Math.hypot(dx, dy) / Math.min(50, Math.max(6, now - o.t)); o.v += (v - o.v) * 0.45; o.x = t.clientX; o.y = t.clientY; o.t = now;
+    look(dx, dy, 0.0058 * Math.min(1.6, 0.88 + o.v * 0.42)); G.eyeT = 1.1;
+  };
   addEventListener('touchstart', (e) => {
     A.wake(); if (busy()) return;
     for (const t of e.changedTouches) {
       const b = t.target.closest?.('button, form, input');
-      if (b && b.id !== 'tatk' && b.id !== 'tatk2') continue; // the attack thumb can also turn the camera
-      if (b) { if (eye === null) { eye = t.identifier; ex = t.clientX; ey = t.clientY; } continue; }
-      if (stick === null && C.steers(t.clientX, t.clientY)) { stick = t.identifier; plant(t); move(t); }
-      else if (eye === null) { eye = t.identifier; ex = t.clientX; ey = t.clientY; }
+      if (b && !['tatk', 'tatk2', 'tsp', 'tuse', 'tjump'].includes(b.id)) continue; // a thumb on a fighting button can also turn the camera
+      if (!b && stick === null && C.steers(t.clientX, t.clientY)) { stick = t.identifier; plant(t); move(t); }
+      else eyes.set(t.identifier, { x: t.clientX, y: t.clientY, t: e.timeStamp, v: 0, moved: false });
     }
   }, { passive: true });
-  addEventListener('touchmove', (e) => { for (const t of e.changedTouches) { if (t.identifier === stick) move(t); if (t.identifier === eye) { look(t.clientX - ex, t.clientY - ey, 0.0058); G.eyeT = 1.1; ex = t.clientX; ey = t.clientY; } } if (G.on && !busy() && e.cancelable) e.preventDefault(); }, { passive: false });
-  const up = (e) => { for (const t of e.changedTouches) { if (t.identifier === stick) { stick = null; pad.x = pad.z = 0; $('stick').classList.remove('on'); $('stick').firstChild.style.transform = $('stick').style.transform = ''; } if (t.identifier === eye) eye = null; } };
+  addEventListener('touchmove', (e) => { for (const t of e.changedTouches) { if (t.identifier === stick) move(t); else if (eyes.has(t.identifier) && !busy()) swipe(eyes.get(t.identifier), t, e.timeStamp); } if (G.on && !busy() && e.cancelable) e.preventDefault(); }, { passive: false });
+  const up = (e) => { for (const t of e.changedTouches) { if (t.identifier === stick) { stick = null; pad.x = pad.z = 0; $('stick').classList.remove('on'); $('stick').firstChild.style.transform = $('stick').style.transform = ''; } eyes.delete(t.identifier); } if (!e.touches.length) eyes.clear(); };
   addEventListener('touchend', (e) => { up(e); if (G.on) goFull(); }); addEventListener('touchcancel', up);
   for (const [id, k, ic] of [['tatk', 'attack', null], ['tatk2', 'attack', null], ['tsp', 'special', null], ['tuse', 'use', 'hand'], ['tjump', 'jump', null]]) {
     const b = $(id); if (ic) b.append(H.icon(ic));
-    const set = (on) => (e) => { if (C.editing()) return; e.preventDefault(); pad[k] = on; b.classList.toggle('held', on); };
+    const set = (on) => (e) => { if (C.editing()) return; e.preventDefault(); pad[k] = on; if (on && k !== 'use') pad.tap[k] = 2; /* the quickest tap still counts */ b.classList.toggle('held', on); };
     b.addEventListener('pointerdown', set(true)); for (const n of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(n, set(false));
   }
 }
-function input() {
+// What the player wants right now. `peek`: only looking ahead for the picture, nothing is used up
+function input(peek) {
   const off = busy() || typing(), K = C.keyOf, on = (...c) => !off && c.some((k) => keys[k]);
   let yaw = cam.yaw, mx = off ? 0 : pad.x + (on(K.right) ? 1 : 0) - (on(K.left) ? 1 : 0), mz = off ? 0 : pad.z + (on(K.fwd, 'ArrowUp') ? 1 : 0) - (on(K.back, 'ArrowDown') ? 1 : 0);
-  const jump = on(K.jump) || (!off && (pad.jump || pad.hop > 0)); if (pad.hop > 0) pad.hop--;
-  const hit = on(K.attack) || (!off && pad.attack), prey = hit && G.last?.W?.i === G.you && G.aim >= 0 && G.body ? G.last.P[G.aim] : null, far = prey ? Math.hypot(prey[0] - G.body.x, prey[2] - G.body.z) : 0;
+  const T = pad.tap, jump = on(K.jump) || (!off && (pad.jump || pad.hop > 0 || T.jump > 0)); if (pad.hop > 0 && !peek) pad.hop--;
+  const hit = on(K.attack) || (!off && (pad.attack || T.attack > 0)), cast = on(K.special) || (!off && (pad.special || T.special > 0)), prey = hit && G.last?.W?.i === G.you && G.aim >= 0 && G.body ? G.last.P[G.aim] : null, far = prey ? Math.hypot(prey[0] - G.body.x, prey[2] - G.body.z) : 0;
   if (prey && !mx && !mz && far > 2.6) { mz = 1; yaw = Math.atan2(G.body.x - prey[0], G.body.z - prey[2]); } // the witch only has to hold attack: she flies at her prey by herself
   // Legs take a moment to get going, to stop and to change direction. The top speed stays the same, and a roll goes exactly where you point
-  const l = Math.max(1, Math.hypot(mx, mz)), go = (G.go ||= { x: 0, z: 0 }), k = jump || prey ? 1 : 1 - Math.exp(-(mx || mz ? 13 : 16) * STEP); mx /= l; mz /= l;
+  const l = Math.max(1, Math.hypot(mx, mz)), was = (G.go ||= { x: 0, z: 0 }), go = peek ? { ...was } : was, k = jump || prey ? 1 : 1 - Math.exp(-(mx || mz ? 26 : 30) * STEP); mx /= l; mz /= l; if (!peek) for (const n in T) if (T[n] > 0) T[n]--;
   go.x += (mx - go.x) * k; go.z += (mz - go.z) * k; if (Math.abs(go.x - mx) + Math.abs(go.z - mz) < 0.03) { go.x = mx; go.z = mz; }
-  return { mx: go.x, mz: go.z, yaw, jump, b: (jump ? 1 : 0) | (on(K.attack) || (!off && pad.attack) ? 2 : 0) | (on(K.special) || (!off && pad.special) ? 4 : 0) | (on(K.use) || (!off && pad.use) ? 8 : 0) };
+  return { mx: go.x, mz: go.z, yaw, jump, b: (jump ? 1 : 0) | (hit ? 2 : 0) | (cast ? 4 : 0) | (on(K.use) || (!off && pad.use) ? 8 : 0) };
 }
 
 // ---- Full screen on phones ---------------------------------------------------------------------------------
@@ -342,12 +356,26 @@ for (const n of ['fullscreenchange', 'webkitfullscreenchange']) document.addEven
 // ---- The loop ----------------------------------------------------------------------------------------------
 const mix = (a, b, t) => a + (b - a) * t, spin = (a, b, t) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * t;
 let prev = performance.now();
+// Where you will be at the end of this step if you keep going like this. Your hero is drawn on the way there, so it answers the thumb at once
+const ahead = (i, s) => { const b = { ...G.body }; walk(b, i, s); return b; };
+const round = (i) => { i.mx = +i.mx.toFixed(2); i.mz = +i.mz.toFixed(2); i.yaw = +i.yaw.toFixed(3); return i; };
+// Your own blow shows the moment you press, without waiting for the server's answer. What it hits is still the server's to say
+function strike(i, s) {
+  const p = s.P[G.you], at = HEROES[G.players[G.you].cls].attack, b = G.body, e = s.me.evil; if (!(i.b & 2) || s.W?.i === G.you || p[5] !== 'up' || p[8] || s.me.act || (i.b & 8 && s.me.hint) || (i.b & 4 && s.me.cd <= 0) || b.rt > 0 || e?.ritual >= 0 || G.time < (G.castT || 0)) return;
+  if (G.time < (G.hitAt ?? -9) + at.cd || s.me.atk - G.pend.length * STEP > 0) return;
+  const melee = at.type === 'melee', range = melee ? at.reach + 1.5 : at.range, near = s.E.map((q) => [q[2], q[3]]); if (s.W) near.push([s.P[s.W.i][0], s.P[s.W.i][2]]);
+  let yaw = i.yaw, best = melee ? 1 : 0.26; for (const [x, z] of near) { const d = Math.hypot(x - b.x, z - b.z); if (d > range) continue; const w = Math.atan2(b.x - x, b.z - z), a = Math.abs(Math.atan2(Math.sin(w - i.yaw), Math.cos(w - i.yaw))) + (d / range) * 0.12; if (a < best) { best = a; yaw = w; } }
+  const n = at.smash ? (G.blow = G.time - (G.hitAt ?? -9) < at.cd + 0.7 ? ((G.blow || 0) + 1) % at.smash.every : 0) : undefined; G.hitAt = G.time; (G.shown ||= []).push(G.time);
+  view.attack(G.you, yaw, n); if (melee) A.play.swing(1);
+}
 function loop(now) {
   requestAnimationFrame(loop);
   const dt = Math.min(0.1, (now - prev) / 1000); prev = now; G.time += dt;
   if (!G.on || !G.last || !G.body) return;
   const s = G.last;
   if (keys.ArrowLeft && !busy()) cam.yaw += dt * 2.2; if (keys.ArrowRight && !busy()) cam.yaw -= dt * 2.2;
+  const free = live(s) && !s.me.still && !G.held, slip = (G.slip ||= { x: 0, y: 0, z: 0 });
+  if (free && G.peek && G.acc > 0) { const i = round(input(true)), o = ahead(G.peek, s), n = ahead(i, s), u = Math.min(1, G.acc / STEP); slip.x += (o.x - n.x) * u; slip.y += (o.y - n.y) * u; slip.z += (o.z - n.z) * u; } // a change of mind in the middle of a step bends the way instead of breaking it
   G.acc = Math.min(0.2, G.acc + dt); G.eyeT = Math.max(0, (G.eyeT || 0) - dt);
   { const go = G.go, free = mobile && go && live(s) && !s.W && !s.me.still && !G.eyeT && !busy() && !pad.attack && !pad.special && !pad.use; G.pan = mix(G.pan || 0, free ? go.x * (0.55 + 0.45 * Math.max(0, go.z)) : 0, 1 - Math.exp(-3 * dt)); if (Math.abs(G.pan) > 0.01) cam.yaw -= G.pan * 0.75 * dt; }
   while (G.acc >= STEP) {
@@ -355,13 +383,13 @@ function loop(now) {
     if (!live(s) || G.held) continue;
     const i = input(); i.seq = ++G.seq;
     send({ k: 'in', s: i.seq, x: +i.mx.toFixed(2), z: +i.mz.toFixed(2), w: +i.yaw.toFixed(3), b: i.b });
-    i.mx = +i.mx.toFixed(2); i.mz = +i.mz.toFixed(2); i.yaw = +i.yaw.toFixed(3);
+    round(i); if (!s.me.still) strike(i, s);
     G.pend.push(i); if (G.pend.length > 60) G.pend.shift();
     G.was = { ...G.body };
     if (!s.me.still) walk(G.body, i, s);
     if (s.me.roll && G.body.rt > 0 && !(G.was.rt > 0)) { view.roll(G.you, Math.atan2(-G.body.rx, -G.body.rz)); A.play.roll(1); } // at once, without waiting for the server
   }
-  const fade = Math.exp(-10 * dt); G.err.x *= fade; G.err.y *= fade; G.err.z *= fade;
+  const fade = Math.exp(-10 * dt); G.err.x *= fade; G.err.y *= fade; G.err.z *= fade; { const f = Math.exp(-28 * dt); slip.x *= f; slip.y *= f; slip.z *= f; } G.peek = free ? round(input(true)) : null;
 
   // Everyone else is drawn a moment in the past, between two known positions
   const aimAt = now / 1000 - G.offset - G.lag, gap = G.play === null ? 9 : aimAt - G.play - dt;
@@ -369,19 +397,18 @@ function loop(now) {
   let a = G.snaps[0], b = a;
   for (const q of G.snaps) { if (q.t <= t) a = q; if (q.t > t) { b = q; break; } b = q; }
   if (a === b && G.snaps.length > 1 && t > b.t) a = G.snaps[G.snaps.length - 2]; // the next packet is late: carry on the way they were going, for a moment
-  const k = b.t > a.t ? Math.min(1 + 0.12 / (b.t - a.t), Math.max(0, (t - a.t) / (b.t - a.t))) : 1;
+  const k = b.t > a.t ? Math.min(1 + 0.2 / (b.t - a.t), Math.max(0, (t - a.t) / (b.t - a.t))) : 1;
+  const back = G.late1 && k <= 1; G.late1 = k > 1; const ease = Math.exp(-9 * dt), glide = (id, o) => { const g = (G.gl ||= new Map()).get(id) || { ox: 0, oz: 0 }; if (back && g.x !== undefined) { g.ox = g.x - o.x; g.oz = g.z - o.z; if (Math.hypot(g.ox, g.oz) > 3) g.ox = g.oz = 0; } g.ox *= ease; g.oz *= ease; o.x += g.ox; o.z += g.oz; g.x = o.x; g.z = o.z; G.gl.set(id, g); return o; }; // news came late and somebody went another way than guessed: they glide over, no jump
   const players = b.P.map((p, i) => {
     const o = a.P[i], jumpy = Math.hypot(p[0] - o[0], p[2] - o[2]) > 6 ? 1 : p[5] === 'up' ? k : Math.min(1, k), live = s.P[i];
-    return { x: mix(o[0], p[0], jumpy), y: mix(o[1], p[1], jumpy), z: mix(o[2], p[2], jumpy), yaw: spin(o[3], p[3], jumpy), st: live[5], carry: live[6], act: live[7], shield: live[8], light: live[9], ritual: live[11] > 0 ? 1 : 0, hide: live[12], hp: live[4] / HEROES[G.players[i].cls].hp, cls: G.players[i].cls };
+    return glide('p' + i, { x: mix(o[0], p[0], jumpy), y: mix(o[1], p[1], jumpy), z: mix(o[2], p[2], jumpy), yaw: spin(o[3], p[3], jumpy), st: live[5], carry: live[6], act: live[7], shield: live[8], light: live[9], ritual: live[11] > 0 ? 1 : 0, hide: live[12], hp: live[4] / HEROES[G.players[i].cls].hp, cls: G.players[i].cls });
   });
-  const me = players[G.you], u = live(s) ? G.acc / STEP : 1, w = G.was || G.body;
-  const lead = live(s) && !s.me.still ? u : 1;
-  me.x = mix(w.x, G.body.x, lead) + G.err.x; me.y = mix(w.y, G.body.y, lead) + G.err.y; me.z = mix(w.z, G.body.z, lead) + G.err.z;
-  if (Math.hypot(w.x - G.body.x, w.z - G.body.z) > 3) { me.x = G.body.x; me.y = G.body.y; me.z = G.body.z; }
+  const me = players[G.you], w = G.body, to = G.peek ? ahead(G.peek, s) : w, lead = Math.min(1, G.acc / STEP);
+  me.x = mix(w.x, to.x, lead) + G.err.x + slip.x; me.y = mix(w.y, to.y, lead) + G.err.y + slip.y; me.z = mix(w.z, to.z, lead) + G.err.z + slip.z;
   me.yaw = live(s) && !s.me.still ? cam.yaw : s.P[G.you][3];
   const lockOn = aimLock(s, players, dt);
   const before = new Map(a.E.map((e) => [e[0], e]));
-  const enemies = b.E.map((e) => { const o = before.get(e[0]) || e; return { id: e[0], k: e[1], x: mix(o[2], e[2], k), z: mix(o[3], e[3], k), yaw: spin(o[4], e[4], k) }; });
+  const enemies = b.E.map((e) => { const o = before.get(e[0]) || e; return glide(e[0], { id: e[0], k: e[1], x: mix(o[2], e[2], k), z: mix(o[3], e[3], k), yaw: spin(o[4], e[4], k) }); }); if (G.gl.size > enemies.length + 60) for (const id of [...G.gl.keys()]) if (typeof id === 'number' && !b.E.some((e) => e[0] === id)) G.gl.delete(id);
   const f = view.fear || 0; if (s.ph === 'hunt' && f > 0.02 && (G.beat = (G.beat || 0) - dt) <= 0) { G.beat = 1.05 - f * 0.65; A.play.beat(0.3 + f * 0.7); G.red = Math.max(G.red || 0, f * 0.55); } // her footsteps are your heartbeat
   G.shake = Math.max(0, G.shake - dt * 0.9);
   G.red = Math.max(0, (G.red || 0) - dt * 2.2);
@@ -389,7 +416,7 @@ function loop(now) {
   if (!s.me.evil && !s.me.hunt) $('vig').style.opacity = Math.max(G.red * 0.6, s.P[G.you][5] === 'down' ? 0.7 : 0);
   G.fly = G.held ? 1 : (G.fly || 0) * Math.exp(-3.2 * dt); // before the start the camera hangs high over the portal, then drops in behind you
   const from = G.fly > 0.002 ? { yaw: cam.yaw + G.fly * 0.5, pitch: mix(cam.pitch, 0.5, G.fly), dist: cam.dist + G.fly * 9 } : { ...cam };
-  if (mobile) { const e = (G.eye ||= { yaw: from.yaw, pitch: from.pitch }), k = 1 - Math.exp(-24 * dt); e.yaw = spin(e.yaw, from.yaw, k); e.pitch = mix(e.pitch, from.pitch, k); from.yaw = e.yaw; from.pitch = e.pitch; }
+  if (mobile) { const e = (G.eye ||= { yaw: from.yaw, pitch: from.pitch }), k = 1 - Math.exp(-42 * dt); e.yaw = spin(e.yaw, from.yaw, k); e.pitch = mix(e.pitch, from.pitch, k); from.yaw = e.yaw; from.pitch = e.pitch; }
   { const q = s.W?.i === G.you && lockOn >= 0 ? players[lockOn] : null, d = q ? Math.hypot(q.x - me.x, q.z - me.z) : 0; G.swing = mix(G.swing || 0, q ? Math.asin(Math.min(0.74, 2.9 / Math.max(d, 1))) : 0, 1 - Math.exp(-6 * dt)); from.yaw += G.swing; } // the witch's camera stands to the side, so that she does not hide her prey. What she aims at does not change
   if (s.ph === 'play' || s.ph === 'offer') G.day = globalThis.CONFIG.match_len.value - s.left; else if (s.ph !== 'rally') G.day = 9999; // after the match time is up it is night
   view.frame({ dt, time: G.time, t: G.day ?? 0, seed: G.seed, cam: from, players, enemies, runes: s.runes, repair: s.rep, ready: s.W ? !!s.W.open : s.runes >= 4 && s.rep >= globalThis.CONFIG.portal_need.value, witch: s.W || null, dark: s.dark, shrines: s.S, loose: s.L, crystals: s.me.evil?.cr, traces: s.T, lock: lockOn, boss: s.E.some((e) => e[1] === 'b'), ritual: s.P.some((p) => p[11] > 0), phase: s.ph, shake: G.shake });

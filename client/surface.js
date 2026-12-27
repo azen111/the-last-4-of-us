@@ -95,13 +95,18 @@ if (smoothstep(${gone.toFixed(1)}, ${whole.toFixed(1)}, vNear) < fract(52.982918
 }
 /** Figures and props. Each vertex carries its colour and `surf`: roughness, metal, grain. Grain of 1 is
  *  old stone, which always catches snow. With `snowy`, everything facing the sky does. */
-export const solidMaterial = (more = {}, snowy = false) => patch(base({ vertexColors: true, side: THREE.DoubleSide, ...more }), 'solid' + snowy, {
-  '#include <common>': '#include <common>\nattribute vec3 surf; varying vec3 vP, vS, vO, vW;' + (snowy ? 'uniform float uT;' : ''),
+// `baked` is for scenery already standing in its place: `spot` holds where each piece stands, and its size and turn in one number
+export const solidMaterial = (more = {}, snowy = false, baked = false) => patch(base({ vertexColors: true, side: THREE.DoubleSide, ...more }), 'solid' + snowy + baked, {
+  '#include <common>': '#include <common>\nattribute vec3 surf; varying vec3 vP, vS, vO, vW;' + (snowy ? 'uniform float uT;' : '') + (baked ? 'attribute vec4 spot;' : ''),
   '#include <begin_vertex>': `#include <begin_vertex>
     ${snowy ? `#ifdef USE_INSTANCING // the wind leans on tall trees
       float gust = instanceMatrix[3].x * 0.13 + instanceMatrix[3].z * 0.09; transformed.xz += vec2(sin(uT * 1.1 + gust) + 0.4 * sin(uT * 2.7 + gust * 3.0), 0.6 * cos(uT * 0.9 + gust)) * position.y * position.y * 0.0022;
     #endif` : ''}
     vP = position; vS = surf; vO = normal; vW = normal;
+    ${baked ? `{ float turn = fract(spot.w) * 7.0, size = floor(spot.w) * 0.01, co = cos(turn), si = sin(turn); vec3 d = position - spot.xyz;
+      vec3 own = vec3(d.x * co - d.z * si, d.y, d.x * si + d.z * co) / size; vO = vec3(normal.x * co - normal.z * si, normal.y, normal.x * si + normal.z * co);
+      float gust = spot.x * 0.13 + spot.z * 0.09; vec2 sway = vec2(sin(uT * 1.1 + gust) + 0.4 * sin(uT * 2.7 + gust * 3.0), 0.6 * cos(uT * 0.9 + gust)) * own.y * own.y * 0.0022 * size;
+      transformed.xz += vec2(sway.x * co + sway.y * si, sway.y * co - sway.x * si); vP = own + spot.xyz * 0.37; }` : ''}
     #ifdef USE_INSTANCING
       vP += instanceMatrix[3].xyz * 0.37; vW = mat3(instanceMatrix) * vW;
     #endif

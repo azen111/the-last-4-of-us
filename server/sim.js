@@ -75,7 +75,7 @@ export class Match {
   input(i, m) {
     const p = this.players[i];
     p.seq = m.seq;
-    p.inp = m;
+    p.inp = m; p.tap = (p.tap || 0) | (m.b & (B.ATTACK | B.SPECIAL)); // on a bad line several arrive at once: a quick tap among them must not get lost
     if ((this.phase !== 'play' && this.phase !== 'hunt') || p.budget < 1) return; // budget stops a sped-up browser
     p.budget -= 1;
     p.yaw = m.yaw;
@@ -161,7 +161,7 @@ export class Match {
   }
 
   tickPlayer(p) {
-    const dt = STEP;
+    const dt = STEP, tap = p.tap || 0; p.tap = 0;
     p.atkCd -= dt; p.spCd -= dt; p.shield = Math.max(0, p.shield - dt); p.light = Math.max(0, p.light - dt);
     p.hide = Math.max(0, p.hide - dt); p.rise = Math.max(0, p.rise - dt);
     for (const k in p.cd) p.cd[k] = Math.max(0, p.cd[k] - dt);
@@ -191,7 +191,7 @@ export class Match {
     if (p.rise > 0) { p.act = null; return; }
     if (p.cast > 0 && (p.cast -= dt) <= 0) { p.cast = 0; this.special(p); }
     if (p.rt > 0) return; // rolling
-    const b = p.inp.b;
+    const b = p.inp.b | tap;
     if (b & B.INTERACT) { if (!p.letGo) this.interact(p); } else { p.act = null; p.prog = 0; p.actKey = ''; p.letGo = false; }
     if (p.act) return;
     if (p.cast > 0) return;

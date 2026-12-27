@@ -173,7 +173,7 @@ export function poseHero(h, p, dt, time, ground) {
   // Standing still, the feet follow once the head has looked far enough to one side for a moment
   const over = p.st === 'up' && !busy && p.face === undefined && !fight && sp < 0.5 ? abs(wrap(p.yaw - was)) : 0; h.lookT = over > 1.15 ? (h.lookT || 0) + dt : 0; if (h.lookT > 0.35) h.pivot = 1; if (over < 0.12) h.pivot = 0;
   // The body turns like something with weight: it starts to turn, swings round and settles, instead of snapping
-  const aimed = h.pivot ? p.yaw : want, w = fight || h.faceT > 0 ? 24 : h.pivot ? 7 : p.face !== undefined ? 14 : 13, most = fight || h.faceT > 0 ? 30 : h.pivot ? 4.2 : 11, left = min(dt, 0.1), n = Math.ceil(left / 0.012) || 1, gap = wrap(aimed - was);
+  const aimed = h.pivot ? p.yaw : want, w = fight || h.faceT > 0 ? 24 : h.pivot ? 7 : p.face !== undefined ? 14 : 17, most = fight || h.faceT > 0 ? 30 : h.pivot ? 4.2 : 15, left = min(dt, 0.1), n = Math.ceil(left / 0.012) || 1, gap = wrap(aimed - was);
   let y = -gap, v = h.spinV || 0; for (let i = 0; i < n; i++) { const d = left / n; v += (-w * w * y - 2 * w * v) * d; v = clamp(v, -most, most); y += v * d; }
   h.spinV = v; h.yaw = wrap(aimed + y); h.turnV = lerp(h.turnV || 0, dt > 0 ? wrap(h.yaw - was) / dt : 0, ease(10, dt)); const ahead = clamp(wrap(aimed - h.yaw), -0.9, 0.9);
   h.root.position.set(p.x, p.y, p.z); h.root.rotation.y = h.yaw;

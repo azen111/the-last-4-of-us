@@ -72,6 +72,22 @@ function paint(g, c, each) { // the colour and surface go into every corner
   return g;
 }
 export const merged = (list) => mergeGeometries(list.map((x) => (x.isBufferGeometry ? x : shape(x))));
+/** Scenery that never moves, as one shape: every piece already stands in its place. `spot` keeps where, and size (hundredths) + turn / 7. */
+export function bake(list) {
+  const n = list.reduce((a, o) => a + o.g.attributes.position.count, 0), pos = new Float32Array(n * 3), nor = new Int16Array(n * 4), col = new Uint16Array(n * 4), surf = new Uint8Array(n * 4), spot = new Float32Array(n * 4); let k = 0;
+  for (const { g, x, y, z, yaw, s } of list) {
+    const P = g.attributes.position.array, N = g.attributes.normal.array, C = g.attributes.color.array, F = g.attributes.surf.array, c = Math.cos(yaw), i = Math.sin(yaw), w = Math.round(s * 100) + ((yaw % 6.2831853 + 6.2831853) % 6.2831853) / 7;
+    for (let v = 0; v < P.length; v += 3, k++) {
+      const a = k * 4, px = P[v] * s, pz = P[v + 2] * s; pos[k * 3] = x + px * c + pz * i; pos[k * 3 + 1] = y + P[v + 1] * s; pos[k * 3 + 2] = z - px * i + pz * c;
+      nor[a] = (N[v] * c + N[v + 2] * i) * 32767; nor[a + 1] = N[v + 1] * 32767; nor[a + 2] = (N[v + 2] * c - N[v] * i) * 32767;
+      for (let q = 0; q < 3; q++) { col[a + q] = Math.min(1, C[v + q]) * 65535; surf[a + q] = Math.min(1, F[v + q]) * 255 + 0.5; } col[a + 3] = 65535;
+      spot[a] = x; spot[a + 1] = y; spot[a + 2] = z; spot[a + 3] = w;
+    }
+  }
+  const g = new THREE.BufferGeometry(), set = (name, array, size, norm) => g.setAttribute(name, new THREE.BufferAttribute(array, size, norm));
+  set('position', pos, 3); set('normal', nor, 4, true); set('color', col, 4, true); set('surf', surf, 4, true); set('spot', spot, 4); g.computeBoundingSphere(); g.computeBoundingBox();
+  return g;
+}
 export function part(list, lights) {
   const o = new THREE.Group();
   if (list?.length) { const m = new THREE.Mesh(merged(list), solid); m.castShadow = m.receiveShadow = true; o.add(m); }
@@ -88,11 +104,12 @@ function cloth(list, kind) {
   g.morphAttributes.position = kind === 'skirt'
     ? [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([side, way]) => morph((x, z, t) => { const k = on(x, side) * Math.min(1, Math.max(0, way * z * 5 + 0.35)) * t2(t); return [0, k * 0.12, way * k * 0.5]; }))
     : [morph((x, z, t) => [0, t * t * 0.3, t * t * 0.5]), morph((x, z, t) => [Math.sin(t * 5) * 0.07 * t, 0, Math.sin(x * 9 + t * 7) * 0.1 * t])];
-  const m = new THREE.Mesh(g, once('mat' + kind, solidMaterial)); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; // a material of its own: one shared by moving cloth and stiff parts is set up again for every part, every frame
+  const m = new THREE.Mesh(g, once('mat' + kind, solidMaterial)); m.castShadow = m.receiveShadow = true; m.customDepthMaterial = depthFor(kind); m.frustumCulled = false; // a material of its own: one shared by moving cloth and stiff parts is set up again for every part, every frame
   const o = new THREE.Group(); o.add(m); return o;
 }
 const at = (o, x, y, z) => { o.position.set(x, y, z); return o; };
 const copy = (o) => o.clone(); // shares geometry
+const depthFor = (kind) => once('shade' + kind, () => new THREE.MeshDepthMaterial()); // the shadow of each kind of shape has a material of its own too, for the same reason
 const once = (k, f) => { if (!made.has(k)) made.set(k, f()); return made.get(k); };
 
 /** Joins the stiff parts of a figure into one mesh with a bone for each part, so it is drawn in one go instead of
@@ -115,7 +132,7 @@ export function knit(root, name, size = 2.4, up = 1) {
       g.setAttribute('skinIndex', new THREE.BufferAttribute(at, 4)); g.setAttribute('skinWeight', new THREE.BufferAttribute(w, 4, true)); return g;
     })));
     const s = new THREE.SkinnedMesh(geo, mat === solid ? once('matskin', solidMaterial) : mat === glow ? once('matglow', () => glow.clone()) : mat);
-    s.castShadow = list[0][0].castShadow; s.receiveShadow = list[0][0].receiveShadow; s.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, up, 0), size);
+    s.castShadow = list[0][0].castShadow; s.customDepthMaterial = depthFor('bones'); s.receiveShadow = list[0][0].receiveShadow; s.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, up, 0), size);
     for (const [m] of list) m.removeFromParent(); s.bind(skeleton, new THREE.Matrix4()); root.add(s);
   }
   return skeleton;
