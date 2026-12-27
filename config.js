@@ -23,8 +23,8 @@ globalThis.CONFIG = {
 
   // The Witch Hunt, when the vote let the traitor stay. WITCH below has her attacks
   change_len: v(7.5, 1, 15, 0.5), // the short scene where the traitor changes
-  hunt_len: v(150, 10, 300, 5), // when it runs out, the portal dies for good
-  hunt_from: v(27, 14, 38, 1), // where the heroes start, in metres from the portal
+  hunt_len: v(150, 10, 400, 5), // no clock ends the fight, but from here on the storm closes in over everyone
+  hunt_from: v(16, 10, 22, 1), // where the heroes start, in metres from the middle of the arena
   hunt_bot: v(0.5, 0, 1, 0.05), // how often a bot hero rolls away from her claws in time
   hunt_revive: v(2, 0.5, 5, 0.5),
   rally_len: v(8, 1, 15, 0.5), // the heroes gather before the vote
@@ -114,9 +114,9 @@ export const SECRETS = {
 //   poise: seconds of the same that stagger her for `stagger` seconds (every hit then counts `crit` times), and nothing does for `immune` more
 //   mend: share of her poise that comes back each second · dazed: how long she stands still at the start · fall: her last seconds
 export const WITCH = {
-  life: { three: 36, two: 25.5 }, wrath: { three: 1.23, two: 1 }, poise: 6, stagger: 2.6, crit: 1.6, immune: 9, mend: 0.04, dazed: 2.6, fall: 3.4,
+  life: { three: 42, two: 33 }, wrath: { three: 1.03, two: 0.8 }, poise: 6, stagger: 2.6, crit: 1.6, immune: 9, mend: 0.04, dazed: 2.6, fall: 3.4,
   speed: 6.9,
-  worth: { wizard: 1.05, knight: 0.88, warrior: 0.47, archer: 1.35, healer: 2, assassin: 0.37, brute: 0.72 }, // how much of its damage each hero gets to deal in this fight, so every team has the same odds
+  worth: { wizard: 1.13, knight: 0.88, warrior: 0.47, archer: 1.35, healer: 2, assassin: 0.33, brute: 0.72 }, // how much of its damage each hero gets to deal in this fight, so every team has the same odds
   fear: { len: 0.8, speed: 1.2 }, // whoever she claws runs faster for a moment
   // Flying. gain: how quickly she picks up speed · brake: how quickly she stops · air: the same, off the ground
   // run: how much faster she gets by holding a straight line for `build` seconds; a sharp turn loses it
@@ -129,13 +129,21 @@ export const WITCH = {
   snare: { radius: 8, len: 1.3, cd: 14, windup: 0.75 }, // roots whoever is still inside when it closes
   shades: { count: 2, most: 4, cd: 22 },
   blink: { len: 12, time: 0.3, cd: 6 },
-  nova: { r: 8.5, dmg: 46, windup: 1.35, cd: 16 }, // she gathers the dark round herself, and it bursts
-  rage: { below: 0.5, scream: 1.2, push: 14, speed: 1.08, quick: 1.25 }, // below half her health: faster, and her powers come back sooner
-  storm: { from: 40, rage: 32, last: 18, late: 30, speed: 1.6, dmg: 8 }, // the ring of the arena. late: for the last seconds it closes right in. dmg: health a second outside
-  bolts: { every: 1.7, reach: 26, r: 2.6, dmg: 18, windup: 1.15 }, // lightning, once she rages
+  nova: { r: 8.5, dmg: 46, windup: 1.35, cd: 16 }, // she gathers the dark round herself, and it bursts. In her second form a shockwave follows: roll through it
+  // The scythe, hers to time: it is raised for at least `min` seconds and falls when she lets it, or by itself after `max`. fall: from the flash to the cut
+  // crescent: in her second form the cut flies on. wide: half its width
+  reap: { min: 0.55, max: 1.7, fall: 0.24, reach: 6.2, arc: 2.1, dmg: 42, push: 16, rest: 1.3, slow: 0.5, cd: 8, crescent: { speed: 19, reach: 20, wide: 2.4, dmg: 26 } },
+  devour: { reach: 3.2, time: 1.9, heal: 0.05, loss: 0.22 }, // over a fallen hero: they are gone for good, and she heals. loss: how much of it one hit undoes
+  // At nothing she only falls to her knees. Somebody must finish her, or she gets up again with `rise` of her health
+  // finish: seconds of holding · hit: what a blow from close by is worth, in those seconds · mash: seconds each press of her attack button saves her, `most` together
+  knees: { time: 8, reach: 3.8, finish: 1.4, hit: 0.3, rise: 0.2, mash: 0.12, most: 3 },
+  rage: { below: 0.5, scream: 2.4, push: 16, speed: 1.08, quick: 1.25 }, // her second form, at half her health: faster, with new moves, and her powers come back sooner
+  storm: { from: 24, rage: 21, speed: 1.6, close: 0.7, dmg: 8 }, // the wall of the arena. close: how fast it closes in at the end. dmg: health a second inside it
+  bolts: { every: 1.9, reach: 19, r: 2.6, dmg: 18, windup: 1.15 }, // lightning, once she rages
   last: { speed: 1.08, quick: 1.7 }, // the last hero standing runs faster, and their special comes back faster
-  // What the heroes have for this fight only.  roll: seconds, metres a second, the seconds nothing can hurt them, how many in a row, seconds until one comes back
-  roll: { len: 0.42, speed: 14, safe: 0.36, max: 3, back: 2.1 },
+  // What the heroes have for this fight only. body: how close to her they can stand.  roll: seconds, metres a second, the seconds nothing can hurt them, how many in a row, seconds until one comes back
+  // perfect: a blow this soon after the roll began was dodged perfectly, and for `edge` seconds the next hit does `dmg` times the harm and `poise` times to her poise
+  roll: { len: 0.42, speed: 14, safe: 0.36, max: 3, back: 2.1, body: 1.6, perfect: 0.2, edge: 2.5, dmg: 2, poise: 2.5 },
   flask: { count: 2, heal: 0.55, time: 1.1, slow: 0.4 }, // heal: share of full health · slow: how fast they walk while drinking
 };
 

@@ -14,6 +14,14 @@ import { lanAddresses } from './lan.js';
 // TUNE='{"match_len":90}' changes tuning values for one run, for testing
 for (const [k, x] of Object.entries(JSON.parse(process.argv.find((a) => a.startsWith('--tune='))?.slice(7) || process.env.TUNE || '{}'))) if (globalThis.CONFIG[k]) globalThis.CONFIG[k].value = x;
 
+// A copy left running from before an update would serve the new page with the old rules, and then counters stay empty and
+// fights go wrong. So it notes what the game's files looked like when it started, and says so when they have changed.
+const HOME = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+const FILES = ['config.js', 'public/bundle.js', ...['server', 'shared'].flatMap((d) => fs.readdirSync(path.join(HOME, d)).filter((f) => f.endsWith('.js')).map((f) => d + '/' + f))];
+const print = () => { const h = crypto.createHash('sha1'); for (const f of FILES) try { h.update(fs.readFileSync(path.join(HOME, f))); } catch { h.update('-'); } return h.digest('hex'); };
+const BORN = print(); let sameAt = 0, same = true;
+const fresh = () => { if (Date.now() - sameAt > 3000) { sameAt = Date.now(); same = print() === BORN; } return same ? 1 : 0; };
+
 const PUB = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.webmanifest': 'application/manifest+json' };
 const cache = new Map();
@@ -74,7 +82,7 @@ class Room {
       this.seats[i] = { name, cls: null, token: crypto.randomUUID(), ws };
     }
     ws.room = this; ws.seat = this.seats[i];
-    send(ws, { k: 'joined', code: this.code, token: ws.seat.token });
+    send(ws, { k: 'joined', code: this.code, token: ws.seat.token, fresh: this.match ? 1 : fresh() });
     this.lobby();
     if (this.match) this.sendStart(i);
     return null;
@@ -167,7 +175,7 @@ wss.on('connection', (ws) => {
     if (i < 0) return;
     if (m.k === 'in' && g) {
       g.input(i, { seq: num(m.s, 0, 1e9), mx: num(m.x, -1, 1), mz: num(m.z, -1, 1), yaw: num(m.w, -1e4, 1e4), b: num(m.b, 0, 15) | 0 });
-    } else if (m.k === 'pow' && g) g.power(i, ['summon', 'dark', 'curse', 'fake', 'ritual', 'snare', 'shades', 'blink', 'nova'].includes(m.p) ? m.p : '');
+    } else if (m.k === 'pow' && g) g.power(i, ['summon', 'dark', 'curse', 'fake', 'ritual', 'snare', 'shades', 'blink', 'nova', 'reap'].includes(m.p) ? m.p : '');
     else if (m.k === 'vote' && g) g.vote(i, m.t);
     else if (m.k === 'answer' && g) g.answer(i, m.v === 1);
     else if (m.k === 'pick' && !g) {
@@ -208,6 +216,7 @@ setInterval(() => {
 let PORT = Number(process.argv.find((a) => a.startsWith('--port='))?.slice(7) || process.env.PORT) || 3000, HOST = process.argv.includes('--local') ? '127.0.0.1' : process.env.HOST || '0.0.0.0';
 server.on('error', (e) => { // that number is busy, probably by another copy of the game: take the next one
   if (e.code !== 'EADDRINUSE' || PORT > 65000) throw e;
+  console.log('Port ' + PORT + ' is taken, probably by an older copy of the game that is still running. Close it if you do not need it.');
   server.listen(++PORT, HOST);
 });
 const lanUrl = () => { const a = HOST === '0.0.0.0' && lanAddresses(os.networkInterfaces())[0]; return a ? 'http://' + a + ':' + PORT : null; };

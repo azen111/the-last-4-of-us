@@ -29,7 +29,29 @@ function hiss(freq, len, vol = 0.2, type = 'bandpass', delay = 0) {
   n.buffer = noiseBuf; f.type = type; f.frequency.value = freq; g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + len);
   n.connect(f).connect(g).connect(out); n.start(t, Math.random() * 0.5); n.stop(t + len);
 }
+// The duel's own music, made as it plays: 1 her first form, 2 her second, 3 while she is on her knees, 0 silence
+let song = 0, beatAt = 0, beatN = 0, clock = 0;
+const BASS = [36.7, 36.7, 43.65, 36.7, 29.14, 29.14, 34.65, 27.5], CHOIR = [[146.8, 174.6, 220], [146.8, 174.6, 233.1], [116.5, 146.8, 174.6], [110, 138.6, 164.8]];
+export function music(n) {
+  song = n; if (!n) { clearInterval(clock); clock = 0; return; } if (clock) return;
+  beatN = 0; beatAt = ac ? ac.currentTime + 0.1 : 0;
+  clock = setInterval(() => {
+    if (!ac || ac.state !== 'running' || !song) return; if (beatAt < ac.currentTime - 0.5) beatAt = ac.currentTime + 0.05; // the page was asleep
+    while (beatAt < ac.currentTime + 0.25) { bar(beatN++, Math.max(0, beatAt - ac.currentTime)); beatAt += 60 / (song === 2 ? 152 : 132) / 4; }
+  }, 90);
+}
+function bar(n, d) { // one sixteenth
+  const s = n % 16, b = Math.floor(n / 16), hard = song === 2, drum = (v) => { tone(96, 38, 0.24, 'sine', 0.36 * v, d); hiss(210, 0.1, 0.17 * v, 'lowpass', d); };
+  if (song === 3) { if (s % 8 === 0) drum(1); if (s % 8 === 2) drum(0.6); if (s === 0) for (const f of [220, 233.1]) tone(f, f * 1.06, 1.9, 'sawtooth', 0.02, d); return; }
+  if ([0, 6, 10].includes(s) || (hard && [3, 8, 14].includes(s))) drum(s === 0 ? 1.1 : 0.8); if (s === 12 || (hard && s === 4)) hiss(1700, 0.16, 0.14, 'bandpass', d);
+  if (hard ? s % 2 === 0 : s % 4 !== 3 && s % 2 === 0) { const f = BASS[(b % 4) * 2 + (s >= 8 ? 1 : 0)] * (s % 8 === 6 ? 2.12 : 2); tone(f, f * 0.98, 0.15, 'sawtooth', 0.07, d); tone(f * 2, f * 1.98, 0.1, 'square', 0.018, d); }
+  if (s === 0) for (const f of CHOIR[b % 4]) { tone(f, f * 1.004, 1.75, 'triangle', 0.05, d); tone(f * 2.01, f * 2, 1.6, 'sine', hard ? 0.035 : 0.02, d); }
+  if (hard && [0, 3, 6, 10, 13].includes(s)) { const f = CHOIR[b % 4][s % 3] * 4; tone(f, f * 0.985, 0.14, 'sawtooth', 0.02, d); }
+}
 export const play = {
+  perfect: () => { tone(1250, 2500, 0.16, 'sine', 0.12); tone(1870, 3700, 0.3, 'triangle', 0.07, 0.05); }, crit: (v) => { tone(170, 38, 0.4, 'sine', 0.5 * v); hiss(2600, 0.16, 0.3 * v, 'highpass'); },
+  raise: (v) => { tone(70, 210, 0.7, 'sawtooth', 0.11 * v); hiss(900, 0.6, 0.18 * v); }, glint: (v) => { tone(2400, 2900, 0.22, 'triangle', 0.13 * v); tone(3600, 3500, 0.18, 'sine', 0.07 * v); },
+  reap: (v) => { hiss(480, 0.34, 0.6 * v); hiss(2300, 0.2, 0.3 * v, 'bandpass', 0.03); tone(260, 50, 0.35, 'sawtooth', 0.13 * v); }, kneel: () => { tone(120, 30, 1.2, 'sine', 0.5); [440, 415, 330].forEach((f, i) => tone(f, f * 0.6, 1.5, 'sawtooth', 0.05, i * 0.1)); hiss(300, 0.9, 0.4, 'lowpass'); },
   bolt: (v) => tone(880, 330, 0.18, 'triangle', 0.13 * v), arrow: (v) => { hiss(2600, 0.1, 0.16 * v); tone(300, 180, 0.07, 'triangle', 0.1 * v); },
   pierce: (v) => { tone(1300, 260, 0.35, 'sawtooth', 0.09 * v); hiss(3000, 0.25, 0.16 * v); }, swing: (v) => hiss(900, 0.14, 0.24 * v),
   gore: (v) => { hiss(520, 0.11, 0.34 * v, 'lowpass'); hiss(1500, 0.07, 0.12 * v, 'bandpass', 0.03); tone(150, 60, 0.09, 'sine', 0.13 * v); }, roll: (v) => { hiss(700, 0.26, 0.26 * v); hiss(320, 0.16, 0.24 * v, 'lowpass', 0.16); },

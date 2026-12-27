@@ -1,6 +1,6 @@
 import '../config.js';
 import { HEROES, WITCH, LEVELS as HARD } from '../config.js';
-import { buildWorld, stepBody, duelBody, flyBody, sealed, STEP } from '../shared/world.js';
+import { buildWorld, stepBody, duelBody, flyBody, ringed, STEP } from '../shared/world.js';
 import { View } from './view.js';
 import { HERO_COLOR } from './models.js';
 import * as H from './hud.js';
@@ -54,11 +54,12 @@ function connect(hello) {
 const name = () => $('name').value.trim() || 'Hero';
 function goHome(msg = '') {
   const ws = G.ws; G.ws = null; G.room = null; G.on = false; closeFilm(); if (ws) ws.close();
-  $('net').hidden = true; H.show('menu'); $('err').textContent = msg; if (document.pointerLockElement) document.exitPointerLock();
+  A.music(0); $('net').hidden = true; H.show('menu'); $('err').textContent = msg; if (document.pointerLockElement) document.exitPointerLock();
 }
 function handle(m) {
   if (m.k === 's') return snapshot(m);
   if (m.k === 'ev') { for (const e of m.e) event(...e); return; }
+  if (m.k === 'joined' && m.fresh !== 1) { goHome(/^(localhost|[\d.]+)$/.test(location.hostname) ? 'This is an old copy of the game that is still running. Close its window, start the game again, and open the new address.' : 'The game is being updated right now. Wait a minute, then reload this page.'); return; }
   if (m.k === 'joined') { returning = false; G.code = m.code; store.setItem('tok' + m.code, m.token); store.setItem('room', m.code); history.replaceState(null, '', '?' + new URLSearchParams({ ...(query.has('touch') && { touch: 1 }), room: m.code })); }
   if (m.k === 'room') { G.room = m; if (!m.playing) { G.on = false; closeFilm(); H.lobby(m, (c) => send({ k: 'pick', c }), (v) => send({ k: 'level', v })); H.show('lobby'); turnScreen(); if (document.pointerLockElement) document.exitPointerLock(); } }
   if (m.k === 'start') begin(m);
@@ -76,14 +77,14 @@ function begin(m) {
 
 const live = (s) => s.ph === 'play' || s.ph === 'hunt'; // when a hero can move
 // ---- What the server says ---------------------------------------------------------------------------
-const walk = (b, i, s) => { if (s.W?.i === G.you && s.me.fly) { flyBody(b, s.me.hunt?.busy ? { mx: 0, mz: 0, yaw: i.yaw } : i, s.me.sp, G.world, WITCH.fly); if (!s.W.open) sealed(b); return; } if (s.me.roll && s.P[G.you][5] === 'up') { duelBody(b, i, s.me.sp, G.world, WITCH.roll); if (!s.W.open) sealed(b); return; } stepBody(b, i, s.me.sp, G.world, s.P[G.you][5] === 'ghost'); };
+const FAR = { x: 999, y: 0, z: 999 }, walk = (b, i, s) => { if (s.W?.i === G.you && s.me.fly) { flyBody(b, s.me.hunt?.busy ? { mx: 0, mz: 0, yaw: i.yaw } : i, s.me.sp, G.world, WITCH.fly); if (!s.W.dusk) ringed(b, s.W.storm - 0.5); return; } if (s.me.roll && s.P[G.you][5] === 'up') { duelBody(b, i, s.me.sp, G.world, WITCH.roll, s.W.open ? FAR : { x: s.P[s.W.i][0], y: s.P[s.W.i][1], z: s.P[s.W.i][2] }); return; } stepBody(b, i, s.me.sp, G.world, s.P[G.you][5] === 'ghost'); };
 function snapshot(s) {
   if (!G.on) return;
   const now = performance.now() / 1000, off = now - s.t;
   // Track the fastest arrivals, drifting slowly, so one late packet does not jerk everybody
   G.offset = G.offset === null ? off : off < G.offset ? off : G.offset + (off - G.offset) * 0.02;
   G.snaps.push(s); if (G.snaps.length > 30) G.snaps.shift();
-  const first = !G.last; G.last = s;
+  const first = !G.last; G.last = s; G.world.arena = !!s.W;
   const me = s.me, old = G.body && { ...G.body };
   const b = (G.body = { x: me.x, y: me.y, z: me.z, vy: me.vy, kx: me.kx, kz: me.kz, ground: !!me.g, ...me.fly, ...me.roll });
   G.pend = G.pend.filter((i) => i.seq > me.seq);
@@ -97,10 +98,10 @@ function snapshot(s) {
   if (G.asking) H.offerTick(s);
   if (s.ph === 'rally' && !view.film && !G.over) film('rally', { at: Math.max(0, globalThis.CONFIG.rally_len.value - s.left) });
   if (s.ph === 'change' && !view.film && !G.over) film('turn', { at: Math.max(0, globalThis.CONFIG.change_len.value - s.left), traitor: G.doom?.[0] ?? -1, left: G.doom?.[1] ?? -1, verdict: G.doom?.[2] });
-  if (s.ph === 'hunt' && !G.hunting) { G.hunting = true; G.voting = false; $('vote').hidden = true; closeFilm(); cam.yaw = s.P[G.you][3]; cam.pitch = 0.16; G.pend = []; }
+  if (s.ph === 'hunt' && !G.hunting) { G.hunting = true; G.voting = false; $('vote').hidden = true; closeFilm(); cam.yaw = s.P[G.you][3]; cam.pitch = 0.16; G.pend = []; G.aim = -1; }
   if (s.ph === 'vote') { if (!G.voting) openVote(); H.voteTick(s); }
 }
-const power = (p) => { if (p === 'soar') pad.hop = 3; else send({ k: 'pow', p }); };
+const power = (p) => send({ k: 'pow', p });
 function openVote() {
   closeFilm(); G.voting = true; $('reveal').hidden = $('pause').hidden = true; if (document.pointerLockElement) document.exitPointerLock();
   G.pend = []; closeChat();
@@ -108,9 +109,9 @@ function openVote() {
   cam.yaw = G.last.P[G.you][3]; cam.pitch = 0.3;
 }
 function finish(r) {
-  if (G.over) return; G.over = true; if (document.pointerLockElement) document.exitPointerLock();
+  if (G.over) return; G.over = true; A.music(0); if (document.pointerLockElement) document.exitPointerLock();
   $('vote').hidden = $('reveal').hidden = $('pause').hidden = true; G.result = r;
-  const roll = () => { if (G.over && G.on && G.result === r) film(r.winner === 'heroes' ? 'won' : 'lost', { traitor: r.traitor, left: r.left, reason: r.reason, safe: r.safe, at: r.reason === 'hunted' || r.reason === 'toolate' ? 2.8 : 0 }); };
+  const roll = () => { if (G.over && G.on && G.result === r) film(r.winner === 'heroes' ? 'won' : 'lost', { traitor: r.traitor, left: r.left, reason: r.reason, safe: r.safe, at: r.reason === 'hunted' ? 2.8 : 0 }); };
   if (r.reason === 'destroyed') { view.blast(0, 0, 14); view.burst(0, 5, 0, 0xb45cff, 80, 14, 0.5); G.shake = 1.2; A.play.blast(1); setTimeout(roll, 1500); } else setTimeout(roll, 250);
 }
 // ---- The short films -----------------------------------------------------------------------------------
@@ -172,6 +173,7 @@ function event(k, a, b, c, d, e, f, g) {
   else if (k === 'block') { S.block(nearHero(a)); const h = view.heroes[a].root.position; view.burst(h.x, h.y + 1.5, h.z, 0x9fd0ff, 5, 4, 0.12); }
   else if (k === 'hurt') { view.bleed(a, b, c); S.gore(nearHero(a)); if (a === G.you) { S.hurt(); G.shake = Math.max(G.shake, 0.18); G.red = 1; G.body && H.splash(cam.yaw - Math.atan2(-(b - G.body.x), -(c - G.body.z))); if (mobile) navigator.vibrate?.(35); } }
   else if (k === 'down') { S.down(nearHero(a)); const mine = G.last?.W?.i === G.you; H.shout(a === G.you ? 'You are down!' : caps(a) + ' is down!', mine ? 'Do not let anyone lift them' : a === G.you ? 'Call for help' : 'Go and help', mine ? 'evil' : 'bad', { face: cls(a), secs: 2.4 }); }
+  else if (k === 'ghost' && a === G.you && G.last?.W) H.grand('You have fallen', 'Your friends fight on without you', 'bad', 4);
   else if (k === 'ghost') H.shout(a === G.you ? 'You died' : caps(a) + ' has died', a === G.you ? 'You are a ghost now, but you still get a vote' : 'They are a ghost now', 'bad', { icon: 'skull', secs: 3.6 });
   else if (k === 'revived') { S.pick(); view.revived(a, b); H.toast(who(b) + ' revived ' + (a === G.you ? 'you' : G.players[a].name) + '.', 'good'); }
   else if (k === 'found') { S.good(); H.shout('Rune stone found!', a === G.you ? 'Take it to the portal' : G.players[a].name + ' has it. Keep them safe', 'gold', { face: cls(a) }); }
@@ -194,7 +196,12 @@ function event(k, a, b, c, d, e, f, g) {
   else if (k === 'kept') { S.good(); H.shout('Mission done!', 'Your special comes back faster now', 'good', { icon: 'tickm' }); }
   else if (k === 'dud') { S.empty(); H.toast(who(a) + ' read a trace, but it was only scratched there. Somebody is playing tricks.', 'evil', 6); }
   else if (k === 'doom') { G.doom = [a, b, c]; $('vote').hidden = true; }
-  else if (k === 'hunt') { S.witch(); S.chase(); const i = a === G.you; const left = !i && G.doom?.[1] === G.you && G.doom[0] !== G.you; H.shout(i ? 'You are the witch' : left ? 'You were left behind' : 'Defeat the witch!', i ? 'Kill all ' + b + ' of them before the time runs out' : left ? 'You are a ghost now. Watch, and hope' : 'She sealed the portal. Only her death opens it', i ? 'evil' : 'bad', { icon: i ? 'claw' : 'skull', secs: 4.5 }); if (!i && !left) H.toast(mobile ? 'The jump button is now a dodge roll. Hold the hand to drink and heal.' : 'Space is now a dodge roll. Hold E to drink and heal.', 'good', 9); }
+  else if (k === 'hunt') {
+    S.witch(); S.chase(); A.music(1); const i = a === G.you, left = !i && G.doom?.[1] === G.you && G.doom[0] !== G.you, R = mobile ? 'the jump button' : 'Space';
+    H.grand(i ? 'You are the witch' : 'The Witch', i ? 'Take all ' + b + ' of their souls' : left ? 'You were left behind. Watch, and hope' : caps(a) + ', who walked among you', 'evil', 3.4);
+    setTimeout(() => { if (!G.last?.W || G.over) return; if (i) H.toast('Your screen turns to the hero you face. Raise the scythe, wait for them to roll, then strike. ' + (mobile ? 'Hold the hand' : 'Hold E') + ' over a fallen hero to devour their soul.', 'good', 8);
+    else if (!left) { H.toast('Only her death brings the portal back. Dodge with ' + R + ' at the last moment, and your next hit does double.', 'good', 7); H.toast((mobile ? 'Hold the hand' : 'Hold E') + ' to drink and heal.' + (mobile ? '' : ' R turns lock-on off.'), 'good', 9); } }, 3600);
+  }
   else if (k === 'claw') { view.claw(a, b, c, d); setTimeout(() => S.rend(nearHero(a)), c * 800); }
   else if (k === 'soar') { view.soar(a); S.soar(nearHero(a)); }
   else if (k === 'dive') { view.dive(a, b, c); const n = near(a, b); S.crash(n); G.shake = Math.max(G.shake, n * 0.45); }
@@ -204,12 +211,21 @@ function event(k, a, b, c, d, e, f, g) {
   else if (k === 'snare') { view.snare(a, b, c, d, e); S.snare(near(a, b)); if (e.includes(G.you)) G.shake = 0.3; }
   else if (k === 'nova') { view.nova(a, b, c); S.curse(1, c); S.charge(nearHero(a), c); setTimeout(() => S.blast(nearHero(a)), c * 1000); once('nova', a === G.you ? 'Everyone near you is about to be hit!' : 'She gathers the dark! Get away, or roll as it bursts.'); }
   else if (k === 'roll') { if (a !== G.you) { view.roll(a, b); S.roll(nearHero(a)); } }
-  else if (k === 'dodge') { view.dodged(a); S.swing(nearHero(a)); }
+  else if (k === 'dodge') { view.dodged(a, b); S.swing(nearHero(a)); if (b && a === G.you) { S.perfect(); H.pop('Perfect! Strike back'); } }
   else if (k === 'drink') { view.drank(a); S.heal(nearHero(a)); if (a === G.you) H.toast(b ? 'Healed. ' + b + ' flask left.' : 'Healed. That was your last flask.', b ? 'good' : 'bad'); }
-  else if (k === 'fury') { view.scream(a); S.scream(1); S.roar(0.8); G.shake = 0.8; H.shout(a === G.you ? 'Your fury wakes' : 'She is furious!', a === G.you ? 'You are faster, and lightning falls on them' : 'Half her life is gone. Watch the lightning', a === G.you ? 'evil' : 'bad', { icon: 'claw', secs: 3 }); }
-  else if (k === 'witchdead') { view.witchDies(a); S.scream(1); S.gate(); S.good(); G.shake = 0.9; H.shout(a === G.you ? 'You have fallen' : 'Witch defeated!', a === G.you ? who(b) + ' struck the last blow' : 'The portal is open', a === G.you ? 'bad' : 'gold', { face: cls(b), secs: 3.4 }); }
+  else if (k === 'fury') { view.scream(a); view.unbound(a); S.scream(1); S.roar(0.8); A.music(2); G.shake = 1; H.grand(a === G.you ? 'Your true form' : 'The Witch Unbound', a === G.you ? 'Your scythe flies, your burst rolls out, and lightning falls' : 'Her scythe flies now, and her burst rolls out. Roll through them', 'evil', 3.8); }
+  else if (k === 'raise') { view.raise(b); S.raise(nearHero(a)); once('reap', a === G.you ? 'Strike when they have rolled: attack, or press it again.' : 'She raises her scythe! Wait for the flash, then roll.'); }
+  else if (k === 'reap') { view.reap(a, b, c); S.glint(nearHero(a)); setTimeout(() => { S.reap(nearHero(a)); G.shake = Math.max(G.shake, nearHero(a) * 0.35); }, c * 1000); }
+  else if (k === 'crescent') { view.crescent(a, b, c, d, e); S.pierce(near(a, b)); }
+  else if (k === 'devours') { S.whisper(); if (b === G.you) H.pop('She is taking your soul!', 'bad'); else if (a !== G.you) H.shout('Save ' + caps(b) + '!', 'She is devouring their soul. Hit her!', 'bad', { face: cls(b), secs: 2.2 }); }
+  else if (k === 'devoured') { view.devoured(b); S.laugh(); S.dark(); G.shake = Math.max(G.shake, 0.4); if (b === G.you) H.grand('Your soul is taken', 'Your friends fight on without you', 'bad', 4); else H.shout(a === G.you ? 'Soul devoured' : caps(b) + ' is lost', a === G.you ? 'Their strength is yours' : 'Nobody can lift them now, and she has healed', a === G.you ? 'evil' : 'bad', { face: cls(b), secs: 2.8 }); }
+  else if (k === 'knees') { view.knees(a); S.kneel(); A.music(3); G.shake = 0.6; H.grand(a === G.you ? 'Get up!' : 'Finish her!', a === G.you ? 'Press attack as fast as you can' : (mobile ? 'Hold the hand' : 'Hold E') + ' beside her, before she rises again', a === G.you ? 'bad' : 'gold', 3); }
+  else if (k === 'risen') { view.scream(a); S.scream(1); A.music(2); G.shake = 0.8; H.grand(a === G.you ? 'You rise again' : 'She rises again', a === G.you ? 'Make them pay' : 'Next time, finish her', 'evil', 3); }
+  else if (k === 'ward') { if (a === G.you && !(G.wardAt > G.time - 1)) { G.wardAt = G.time; S.block(0.6); H.pop('Nothing can hurt her now', 'dim'); } }
+  else if (k === 'dusk') { S.thunder(); H.shout('The storm closes in', G.last?.W?.i === G.you ? 'It will not hurt you' : 'Bring her down before it reaches the middle', 'evil', { icon: 'skull', secs: 3.2 }); }
+  else if (k === 'witchdead') { view.witchDies(a); S.scream(1); S.gate(); S.good(); A.music(0); G.shake = 1; H.grand(a === G.you ? 'You have fallen' : 'The Witch is dead', a === G.you ? caps(b) + ' finished you' : 'Finished by ' + caps(b) + '. The portal is open', a === G.you ? 'bad' : 'gold', 4.6); }
   else if (k === 'blink') { view.blink(a, b, c); S.blink(nearHero(a)); }
-  else if (k === 'whit') { const o = view.hag; if (o) { const p = o.root.position, n = near(p.x, p.z); view.gash(G.last.W.i, b, c); S.hit(n); S.gore(n * (c ? 1.6 : 1)); } }
+  else if (k === 'whit') { const o = view.hag; H.harm(a); if (o) { const p = o.root.position, n = near(p.x, p.z); view.gash(G.last.W.i, b, c); if (c === 2) view.counter(); if (b === G.you) view.stop = c === 2 ? 0.13 : 0.05; S.hit(n); S.gore(n * (c ? 1.6 : 1)); if (c === 2) S.crit(n); } }
   else if (k === 'stagger') { const w = G.last?.W?.i; if (w >= 0) view.stagger(w); S.good(); H.shout(w === G.you ? 'Staggered!' : 'Witch staggered!', w === G.you ? who(a) + ' broke your guard' : 'Hit her now! Every blow counts more', w === G.you ? 'bad' : 'good', { face: cls(a), secs: 2 }); }
   else if (k === 'gloat') { if (view.hag) view.hag.laughT = b; S.laugh(); }
   else if (k === 'bolt') { view.lightning(a, b, c, d); setTimeout(() => S.strike(0.35 + near(a, b) * 0.65), d * 1000); }
@@ -237,12 +253,13 @@ addEventListener('keydown', (e) => {
   if (e.code === 'Enter') { e.preventDefault(); openChat(); }
   if (e.code === 'KeyM') $('map').classList.toggle('large');
   if (e.code === 'Escape') $('pause').hidden = false;
-  if (/^Digit[1-5]$/.test(e.code) && G.last?.me.hunt) power(['snare', 'shades', 'blink', 'nova', 'soar'][Number(e.code[5]) - 1]);
+  if (e.code === 'KeyR' && G.last?.W) { G.noLock = !G.noLock; H.toast(G.noLock ? 'Lock-on is off. Press R to turn it on.' : 'Lock-on is on.', '', 2); }
+  if (/^Digit[1-5]$/.test(e.code) && G.last?.me.hunt) power(['snare', 'shades', 'blink', 'nova', 'reap'][Number(e.code[5]) - 1]);
   if (/^Digit[1-5]$/.test(e.code) && G.last?.me.evil) power(['summon', 'dark', 'curse', 'fake', 'ritual'][Number(e.code[5]) - 1]);
 });
 addEventListener('keyup', (e) => { keys[e.code] = false; });
 addEventListener('blur', () => { for (const k in keys) keys[k] = false; pad.attack = pad.special = false; });
-const look = (dx, dy, k = 0.0026) => { cam.yaw -= dx * k * sens; cam.pitch = Math.min(1.15, Math.max(-0.35, cam.pitch + dy * k * sens)); };
+const look = (dx, dy, k = 0.0026) => { G.free = Math.min(0.7, (G.free || 0) + Math.abs(dx) * k * 2.5); cam.yaw -= dx * k * sens; cam.pitch = Math.min(1.15, Math.max(-0.35, cam.pitch + dy * k * sens)); };
 { // a mouse; phones also send made-up mouse events after a tap, which must not count
   let drag = false;
   $('view').addEventListener('mousedown', (e) => { if (mobile) return; A.wake(); if (busy()) return; closeChat(); if (!document.pointerLockElement) lock(); drag = true; if (e.button === 0) pad.attack = true; if (e.button === 2) pad.special = true; });
@@ -333,6 +350,7 @@ function loop(now) {
   me.x = mix(w.x, G.body.x, lead) + G.err.x; me.y = mix(w.y, G.body.y, lead) + G.err.y; me.z = mix(w.z, G.body.z, lead) + G.err.z;
   if (Math.hypot(w.x - G.body.x, w.z - G.body.z) > 3) { me.x = G.body.x; me.y = G.body.y; me.z = G.body.z; }
   me.yaw = live(s) && !s.me.still ? cam.yaw : s.P[G.you][3];
+  const lockOn = aimLock(s, players, dt);
   const before = new Map(a.E.map((e) => [e[0], e]));
   const enemies = b.E.map((e) => { const o = before.get(e[0]) || e; return { id: e[0], k: e[1], x: mix(o[2], e[2], k), z: mix(o[3], e[3], k), yaw: spin(o[4], e[4], k) }; });
   const f = view.fear || 0; if (s.ph === 'hunt' && f > 0.02 && (G.beat = (G.beat || 0) - dt) <= 0) { G.beat = 1.05 - f * 0.65; A.play.beat(0.3 + f * 0.7); G.red = Math.max(G.red || 0, f * 0.55); } // her footsteps are your heartbeat
@@ -340,9 +358,22 @@ function loop(now) {
   G.red = Math.max(0, (G.red || 0) - dt * 2.2);
   if (!['rally', 'turn'].includes(view.film?.kind) && view.film?.t >= view.film?.len) showResult();
   if (!s.me.evil && !s.me.hunt) $('vig').style.opacity = Math.max(G.red * 0.6, s.P[G.you][5] === 'down' ? 0.7 : 0);
-  view.frame({ dt, time: G.time, cam, players, enemies, runes: s.runes, repair: s.rep, ready: s.W ? !!s.W.open : s.runes >= 4 && s.rep >= globalThis.CONFIG.portal_need.value, witch: s.W || null, dark: s.dark, shrines: s.S, loose: s.L, crystals: s.me.evil?.cr, traces: s.T, ritual: s.P.some((p) => p[11] > 0), phase: s.ph, shake: G.shake });
+  view.frame({ dt, time: G.time, cam, players, enemies, runes: s.runes, repair: s.rep, ready: s.W ? !!s.W.open : s.runes >= 4 && s.rep >= globalThis.CONFIG.portal_need.value, witch: s.W || null, dark: s.dark, shrines: s.S, loose: s.L, crystals: s.me.evil?.cr, traces: s.T, lock: lockOn, ritual: s.P.some((p) => p[11] > 0), phase: s.ph, shake: G.shake });
   H.compass(s, G.you, { x: me.x, z: me.z, yaw: cam.yaw });
   if ((G.mapT = (G.mapT || 0) - dt) <= 0) { G.mapT = 0.08; H.drawMap(s, G.world, G.you, { x: me.x, z: me.z, yaw: cam.yaw, players: G.players }); }
+}
+
+// Lock-on: in the duel the picture turns to the witch by itself, or to whichever hero she is facing. Looking around by hand always wins
+function aimLock(s, P, dt) {
+  G.free = Math.max(0, (G.free || 0) - dt); const W = s.W, me = P[G.you]; if (!W || s.ph !== 'hunt' || W.open || G.noLock || me.st !== 'up') return (G.aim = -1);
+  if (W.i !== G.you) G.aim = W.i;
+  else {
+    const off = (q) => Math.abs(Math.atan2(Math.sin(Math.atan2(me.x - q.x, me.z - q.z) - cam.yaw), Math.cos(Math.atan2(me.x - q.x, me.z - q.z) - cam.yaw))), score = (q, i) => (q.st !== 'up' || q.hide ? 99 : off(q) * 9 + Math.hypot(q.x - me.x, q.z - me.z) * 0.3 - (i === G.aim ? 3 : 0));
+    let best = -1, low = 98; P.forEach((q, i) => { if (i !== G.you && score(q, i) < low) { low = score(q, i); best = i; } }); G.aim = best;
+  }
+  const q = P[G.aim]; if (!q) return -1; const d = Math.hypot(q.x - me.x, q.z - me.z); if (busy() || d < 1.1 || d > 32) return G.aim;
+  if (G.free <= 0) { const k = 1 - Math.exp(-7 * dt), want = Math.atan2(me.x - q.x, me.z - q.z); cam.yaw = spin(cam.yaw, want, k); cam.pitch = mix(cam.pitch, W.i === G.you ? 0.2 : d < 6 ? 0.1 : 0.17, k * 0.35); }
+  return G.aim;
 }
 
 // ---- Buttons --------------------------------------------------------------------------------------------------

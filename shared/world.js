@@ -46,7 +46,7 @@ export function buildWorld(seed) {
   }
   for (const l of lanterns) colliders.push({ x: l.x, z: l.z, r: 0.35 });
   // The portal's two stone feet
-  colliders.push({ x: -4.2, z: 0, r: 1.2 }, { x: 4.2, z: 0, r: 1.2 });
+  colliders.push({ x: -4.2, z: 0, r: 1.2, gate: true }, { x: 4.2, z: 0, r: 1.2, gate: true });
 
   const props = [];
   const free = (x, z, gap) => {
@@ -90,6 +90,7 @@ export function buildWorld(seed) {
 // Pushes a round body out of anything solid and keeps it on the island.
 export function collide(o, rad, world) {
   for (const c of world.near(o.x, o.z)) {
+    if (c.gate && world.arena) continue; // the witch has pulled the portal under the ground
     const dx = o.x - c.x, dz = o.z - c.z, m = c.r + rad, d2 = dx * dx + dz * dz;
     if (d2 < m * m) {
       const d = Math.sqrt(d2) || 0.001;
@@ -102,10 +103,6 @@ export function collide(o, rad, world) {
 }
 export const blocked = (x, z, world) => world.near(x, z).some((c) => c.r > 0.4 && (x - c.x) ** 2 + (z - c.z) ** 2 < c.r * c.r);
 
-
-// While the witch lives the sealed gate throws everyone back, so the duel is fought out in the open snow round it.
-export const SEAL_R = 10;
-export function sealed(p) { const d = Math.hypot(p.x, p.z) || 0.01; if (d < SEAL_R) { p.x *= SEAL_R / d; p.z *= SEAL_R / d; p.y = Math.max(p.y, height(p.x, p.z)); } }
 
 // One movement step. The browser runs this ahead of the server for the player's own hero, so
 // both must run exactly the same code. yaw 0 looks toward -z.
@@ -137,7 +134,7 @@ export function stepBody(p, inp, speed, world, ghost) {
 // A hero in the duel with the witch: the jump becomes a roll. rt: seconds of it left · rx, rz: its speed · puff: how many
 // rolls are left · jh: the button is still held from the last one. K is WITCH.roll. The server decides what a roll saves them from.
 export const legs = () => ({ rt: 0, rx: 0, rz: 0, puff: 3, jh: 0 });
-export function duelBody(p, inp, speed, world, K) {
+export function duelBody(p, inp, speed, world, K, foe) {
   p.puff = Math.min(K.max, p.puff + STEP / K.back);
   if (p.rt > 0) p.rt -= STEP;
   else if (inp.jump && !p.jh && p.puff >= 1 && speed > 0) {
@@ -146,8 +143,14 @@ export function duelBody(p, inp, speed, world, K) {
   }
   p.jh = inp.jump ? 1 : 0;
   if (p.rt > 0) { p.x += p.rx * STEP; p.z += p.rz * STEP; stepBody(p, { mx: 0, mz: 0, yaw: inp.yaw, jump: false }, 0, world, false); }
-  else stepBody(p, { mx: inp.mx, mz: inp.mz, yaw: inp.yaw, jump: false }, speed, world, false);
+  else {
+    stepBody(p, { mx: inp.mx, mz: inp.mz, yaw: inp.yaw, jump: false }, speed, world, false);
+    const dx = p.x - foe.x, dz = p.z - foe.z, d = Math.hypot(dx, dz) || 0.01; if (d < K.body && foe.y - p.y < 2) { p.x = foe.x + (dx / d) * K.body; p.z = foe.z + (dz / d) * K.body; } // she is solid: only a roll goes through her
+  }
 }
+
+// She may not leave her own ring, where nobody could follow her
+export function ringed(p, r) { const d = Math.hypot(p.x, p.z); if (d > r) { p.x *= r / d; p.z *= r / d; if (p.ground) p.y = height(p.x, p.z); } }
 
 // The witch flies. She gathers speed and leans into turns instead of stopping dead, slips through trees and gravestones,
 // and can leap up and dive. fx, fz: her speed · run: how long she has held her line, 0 to 1 · dash, dx, dz: a rush, in
@@ -172,7 +175,7 @@ export function flyBody(p, inp, speed, world, F) {
   if (Math.abs(p.kx) + Math.abs(p.kz) < 0.05) p.kx = p.kz = 0;
   if (p.dash <= 0.001 && p.dash !== 0) { p.dash = 0; const d = Math.hypot(p.fx, p.fz) || 1, keep = Math.min(1, speed / d); p.fx *= keep; p.fz *= keep; } // out of a rush at full flight
   const low = p.y - height(p.x, p.z) < 2, x = p.x, z = p.z;
-  collide(p, 0.5, low ? { near: (a, b) => world.near(a, b).filter((o) => o.r > F.slip) } : OPEN);
+  collide(p, 0.5, low ? { arena: world.arena, near: (a, b) => world.near(a, b).filter((o) => o.r > F.slip) } : OPEN);
   const px = p.x - x, pz = p.z - z, push = Math.hypot(px, pz); // she slides along a rock instead of pressing into it
   if (push > 0.001) { const into = (p.fx * px + p.fz * pz) / push; if (into < 0) { p.fx -= (into * px) / push; p.fz -= (into * pz) / push; } }
   const g = height(p.x, p.z);
