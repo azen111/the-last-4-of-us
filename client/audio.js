@@ -87,6 +87,6 @@ export const play = {
   laugh: () => { for (let i = 0; i < 9; i++) { const f = 300 - i * 13 + (i % 2) * 26, d = i * 0.16 + (i > 4 ? 0.12 : 0); tone(f, f * 0.72, 0.13, 'sawtooth', 0.085, d); tone(f * 2.02, f * 1.4, 0.11, 'square', 0.022, d); } },
   witch: () => { tone(130, 28, 1.6, 'sine', 0.6); hiss(600, 1.4, 0.5, 'lowpass'); [98, 103.8, 147].forEach((f) => tone(f, f * 0.5, 3.6, 'sawtooth', 0.09, 0.1)); play.laugh(); for (let i = 0; i < 11; i++) { const f = 640 - i * 24; tone(f, f * 0.7, 0.12, 'sawtooth', 0.075, 1.2 + i * 0.13); } },
   thunder: () => { hiss(2400, 0.14, 0.45, 'highpass'); hiss(210, 1.9, 0.6, 'lowpass', 0.07); tone(58, 24, 1.5, 'sine', 0.4, 0.05); },
-  bell: () => [0, 1.1, 2.2].forEach((d) => { tone(392, 388, 1.8, 'sine', 0.2, d); tone(983, 975, 1.1, 'sine', 0.07, d); }), click: () => tone(700, 500, 0.05, 'triangle', 0.1),
+  bell: () => [0, 1.1, 2.2].forEach((d) => { tone(392, 388, 1.8, 'sine', 0.2, d); tone(983, 975, 1.1, 'sine', 0.07, d); }), click: () => tone(700, 500, 0.05, 'triangle', 0.1), count: (n) => { if (n) { tone(n < 4 ? 523 : 392, n < 4 ? 520 : 390, 0.22, 'triangle', 0.22); tone(98, 60, 0.18, 'sine', 0.3); } else { for (const f of [523, 659, 784, 1046]) tone(f, f, 0.7, 'triangle', 0.11); tone(110, 40, 0.6, 'sine', 0.4); hiss(900, 0.5, 0.2, 'lowpass'); } },
   win: () => [392, 523, 659, 784, 1047].forEach((f, i) => tone(f, f, 1.1, 'triangle', 0.14, i * 0.14)), lose: () => [330, 311, 262, 196].forEach((f, i) => tone(f, f * 0.97, 1.1, 'sawtooth', 0.07, i * 0.28)),
 };

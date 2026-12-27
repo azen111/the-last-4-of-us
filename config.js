@@ -8,6 +8,8 @@ globalThis.CONFIG = {
   volume: v(0.5, 0, 1, 0.05),
 
   // The clock
+  countdown: v(5, 0, 15, 1), // shown to everyone once every player's island has loaded
+  load_wait: v(30, 5, 90, 5), // the longest the others wait for somebody's slow device
   match_len: v(600, 60, 1200, 10), // when the portal must be ready and the vote starts
   traitor_at: v(300, 10, 900, 10), // when one hero secretly turns
   vote_len: v(50, 10, 120, 5),

@@ -7,7 +7,7 @@ import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
-import { CLASSES, LEVELS } from '../config.js';
+import { CLASSES, LEVELS, tune } from '../config.js';
 import { Match } from './sim.js';
 import { lanAddresses } from './lan.js';
 
@@ -108,16 +108,29 @@ class Room {
     this.n = 0;
     this.last = performance.now();
     this.acc = 0;
+    this.gate = { ready: [false, false, false, false], until: this.last + tune.load_wait * 1000, go: 0 }; // nothing moves until everyone's island has loaded
     this.seats.forEach((_, i) => this.sendStart(i));
     this.lobby();
   }
+  ready(i) { // this player's island is built
+    if (!this.gate || this.gate.ready[i]) return; this.gate.ready[i] = true;
+    this.all({ k: 'ready', r: this.readyList() });
+  }
+  readyList() { return this.seats.map((s, i) => (!s || !s.ws || this.gate.ready[i] ? 1 : 0)); }
+  snap() { const m = this.match, c = JSON.stringify(m.common()).slice(0, -1); this.seats.forEach((s, i) => { if (s && s.ws && s.ws.bufferedAmount < 24000) send(s.ws, c + ',"k":"s","me":' + JSON.stringify(m.selfView(i)) + '}'); }); } // on a clogged line an old picture is worth nothing: skip it
+  hold(now) { // true while the match waits for its players, then through the countdown
+    const g = this.gate; if (!g) return false;
+    if (!g.go) { if (now < g.until && this.readyList().includes(0)) return true; g.go = now + tune.countdown * 1000; this.all({ k: 'count', n: tune.countdown }); this.snap(); }
+    if (now < g.go) return true;
+    this.gate = null; this.last = now; this.acc = 0; this.all({ k: 'go' }); return false;
+  }
   sendStart(i) {
     const s = this.seats[i];
-    if (s) send(s.ws, { k: 'start', seed: this.match.seed, level: this.match.level, you: i, players: this.cast.map((p) => ({ name: p.name, cls: p.cls, bot: p.bot })), turned: this.match.traitor >= 0 ? 1 : 0, result: this.match.result });
+    if (s) send(s.ws, { k: 'start', seed: this.match.seed, level: this.match.level, you: i, players: this.cast.map((p) => ({ name: p.name, cls: p.cls, bot: p.bot })), turned: this.match.traitor >= 0 ? 1 : 0, result: this.match.result, ...(this.gate && { wait: 1, r: this.readyList(), ...(this.gate.go && { n: Math.max(0, (this.gate.go - performance.now()) / 1000) }) }) });
   }
   step(now) {
     const m = this.match;
-    if (!m || m.phase === 'end') return;
+    if (!m || m.phase === 'end' || this.hold(now)) return;
     this.acc = Math.min(0.25, this.acc + (now - this.last) / 1000);
     this.last = now;
     while (this.acc >= 1 / 30) {
@@ -132,10 +145,7 @@ class Room {
           if (mine.length) send(s.ws, { k: 'ev', e: mine });
         });
       }
-      if (this.n % 2 === 0) {
-        const c = JSON.stringify(m.common()).slice(0, -1);
-        this.seats.forEach((s, i) => { if (s && s.ws) send(s.ws, c + ',"k":"s","me":' + JSON.stringify(m.selfView(i)) + '}'); });
-      }
+      if (this.n % 2 === 0) this.snap();
     }
   }
 }
@@ -173,7 +183,9 @@ wss.on('connection', (ws) => {
     if (!room) return;
     const i = room.seats.indexOf(ws.seat), g = room.match;
     if (i < 0) return;
-    if (m.k === 'in' && g) {
+    if (m.k === 'ready' && g) { room.ready(i); if (room.gate?.go) send(ws, JSON.stringify(g.common()).slice(0, -1) + ',"k":"s","me":' + JSON.stringify(g.selfView(i)) + '}'); }
+    else if (room.gate && ['in', 'pow', 'vote', 'answer'].includes(m.k)) return; // too early
+    else if (m.k === 'in' && g) {
       g.input(i, { seq: num(m.s, 0, 1e9), mx: num(m.x, -1, 1), mz: num(m.z, -1, 1), yaw: num(m.w, -1e4, 1e4), b: num(m.b, 0, 15) | 0 });
     } else if (m.k === 'pow' && g) g.power(i, ['summon', 'dark', 'curse', 'fake', 'ritual', 'snare', 'shades', 'blink', 'nova', 'reap'].includes(m.p) ? m.p : '');
     else if (m.k === 'vote' && g) g.vote(i, m.t);

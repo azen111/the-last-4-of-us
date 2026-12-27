@@ -1,6 +1,7 @@
 // Menus, HUD, map, vote and results. Text from other players is only ever set as text, never HTML.
 import { HEROES, CLASSES, tune, LEVELS, SECRETS, WITCH } from '../config.js';
 import { HERO_COLOR } from './models.js';
+import { keyName } from './controls.js';
 export const $ = (id) => document.getElementById(id);
 export const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
 
@@ -37,6 +38,28 @@ export const face = (cls) => { const i = el('img'); i.src = 'faces/' + cls + '.w
 export const early = CLASSES.map(face); // fetched at once, so no screen waits for them
 export function icon(k, ink) { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('fill', 'currentColor'); s.setAttribute('aria-hidden', 'true'); s.innerHTML = ink ? P[k].replaceAll('#fff', ink) : P[k]; return s; }
 const arm = (atk, sp, c) => { for (const id of ['sp', 'tsp']) { $(id).style.setProperty('--c', c); $(id).replaceChildren(icon(sp, '#1a1d2b')); } for (const id of ['tatk', 'tatk2']) $(id).replaceChildren(icon(atk, atk === 'assassin' ? null : '#1a1d2b')); };
+
+const PLAIN = () => arm('sword', 'knight', '#fff');
+export const touchIcons = () => { if (!$('tatk').firstChild) { PLAIN(); $('tjump').replaceChildren(icon('jump')); } }; // the controls can be arranged before any hero is picked
+
+// ---- Loading, and the seconds before the start ----
+const TIPS = ['Stay in pairs. The traitor strikes when nobody is looking.', 'Purple traces show where dark magic was used. Read three and you are proven innocent.', 'A fallen friend has 30 seconds. Hold the use button beside them.', 'The Grave King stamps before a shockwave. Jump over it.', 'You can throw out the wrong hero at the vote. Watch who mends the portal.', 'Roll at the very last moment in the boss fight, and your next hit does double.', 'Crawlers are fast but weak. Shades can only be seen in the light.', 'The traitor cannot be hurt by zombies, but will act as if they are.'];
+let tipT = 0, cards = [];
+export function loading(m, level) {
+  cards = m.players.map((p, i) => { const c = el('div', 'lcard'), t = el('div'), s = el('em', '', 'Loading'); c.style.setProperty('--c', HERO_COLOR[p.cls]); c.style.setProperty('--n', i); t.append(el('b', '', p.name), el('small', '', HEROES[p.cls].label), s); c.append(face(p.cls), t); if (i === m.you) c.append(el('i', '', 'You')); return { c, s, name: p.name, you: i === m.you }; });
+  $('lcards').replaceChildren(...cards.map((x) => x.c)); $('llevel').textContent = 'Difficulty: ' + level; $('loading').className = ''; $('loading').hidden = false; document.body.classList.add('loading'); wet(); way(); $('lwait').textContent = 'Loading the island'; progress(0);
+  let n = Math.floor(Math.random() * TIPS.length); const next = () => { $('ltip').textContent = 'Tip: ' + TIPS[n++ % TIPS.length]; }; next(); clearInterval(tipT); tipT = setInterval(next, 4500);
+}
+export function progress(k) { $('lbar').firstChild.style.transform = 'scaleX(' + k + ')'; }
+export function readied(r) {
+  const slow = []; cards.forEach((x, i) => { x.c.classList.toggle('ok', !!r[i]); text(x.s, r[i] ? 'Ready' : 'Loading'); if (!r[i]) slow.push(x); });
+  if (cards.length && !slow.some((x) => x.you)) text($('lwait'), slow.length ? 'Waiting for ' + slow.map((x) => x.name).join(' and ') : 'Everyone is ready');
+}
+export function countdown(n) { const e = $('lcount').lastChild; $('loading').classList.add('go'); e.textContent = n; e.style.animation = 'none'; void e.offsetWidth; e.style.animation = ''; }
+export function loaded(first) { // first: straight after the countdown, so it leaves with a word instead of vanishing
+  clearInterval(tipT); document.body.classList.remove('loading'); if (!first) { $('loading').hidden = true; return; }
+  $('lcount').lastChild.textContent = 'Go!'; $('loading').classList.add('go', 'bye'); setTimeout(() => { if ($('loading').classList.contains('bye')) $('loading').hidden = true; }, 700);
+}
 
 export function show(name) { for (const k of ['menu', 'lobby', 'hud']) $(k).hidden = k !== name; if (name !== 'hud') for (const k of ['vote', 'end', 'reveal', 'pause', 'offer']) $(k).hidden = true; }
 
@@ -125,7 +148,7 @@ export function setup(players, you) {
   $('runes').replaceChildren(...[0, 1, 2, 3].map(() => icon('rune')));
   $('bar').querySelector('b').style.left = tune.portal_need + '%';
   arm(ATTACK[cls], SPECIAL[cls], c); quiet();
-  $('spname').textContent = 'Q  ' + HEROES[cls].special.name;
+  $('spname').textContent = keyName('special') + '  ' + HEROES[cls].special.name;
   for (const id of ['log', 'vlog', 'toasts']) $(id).replaceChildren();
   $('evil').hidden = $('offer').hidden = true; $('evil').replaceChildren(); $('task').textContent = ''; $('hud').classList.remove('hunt', 'witch', 'rage', 'duel'); $('boss').classList.remove('open'); $('boss').querySelector('span').textContent = 'The Grave King'; $('vig').style.opacity = 0; $('map').classList.remove('large');
 }
@@ -144,7 +167,7 @@ export function update(s, you, mobile, map) {
   if (W) {
     $('boss').hidden = false; $('boss').classList.toggle('open', !!W.crit || !!W.knees);
     text($('boss').querySelector('span'), W.knees ? (hag ? 'Press attack to get up!' : 'She is on her knees! Finish her') : W.crit ? (hag ? 'Staggered! You cannot move' : 'STAGGERED! Hit her now!') : W.stun && !W.rage ? (hag ? 'You are waking up' : 'The Witch is waking up') : hag ? 'You are the witch. Kills: ' + (P0[13] || 0) : (W.rage ? 'The Witch Unbound: ' : 'The Witch: ') + rows[W.i].name.replace(' (bot)', ''));
-    const full = (W.knees ? W.knees / WITCH.knees.time : W.hp) * 100 + '%'; $('boss').querySelector('b').style.width = full; $('boss').querySelector('s').style.width = full; $('poise').firstChild.style.width = (W.crit || W.knees ? 0 : W.poise * 100) + '%'; text($('spname'), hag ? 'Q  Dark Hex' : 'Q  ' + HEROES[map.cls].special.name);
+    const full = (W.knees ? W.knees / WITCH.knees.time : W.hp) * 100 + '%'; $('boss').querySelector('b').style.width = full; $('boss').querySelector('s').style.width = full; $('poise').firstChild.style.width = (W.crit || W.knees ? 0 : W.poise * 100) + '%'; text($('spname'), keyName('special') + '  ' + (hag ? 'Dark Hex' : HEROES[map.cls].special.name));
   }
   if (duel) { [...$('duel').querySelectorAll('u')].forEach((e, i) => e.style.setProperty('--f', Math.max(0, Math.min(1, me.roll.puff - i)) * 100 + '%')); text($('duel').lastChild, String(me.flask)); $('duel').classList.toggle('dry', !me.flask); }
   const T = me.task; text($('task'), T && !T.done && s.ph === 'play' ? 'Secret: ' + errand(T.k, T.o, rows) + (T.need > 1 ? '  ' + T.v + ' / ' + T.need + ' s' : '') : '');
@@ -160,7 +183,7 @@ export function update(s, you, mobile, map) {
   const hp = P0[4]; $('hp').firstChild.style.width = (hp / me.max) * 100 + '%'; $('hp').className = hp < me.max * 0.3 ? 'low' : ''; text($('hp').lastChild, me.evil ? hp + ' (what they see)' : hp + ' / ' + me.max);
   const cd = (me.cd / (me.cdMax || HEROES[map.cls].special.cd)) * 100; for (const id of ['sp', 'tsp']) { const e = $(id); e.style.setProperty('--p', cd); if (me.cd > 0.05) e.dataset.cd = Math.ceil(me.cd); else delete e.dataset.cd; }
   const k = me.act || me.hint; $('prompt').className = k ? 'on' : '';
-  if (k) { text($('prompt').firstChild, (mobile ? 'Hold the hand to ' : 'Hold E to ') + (k === 'trace' && me.evil ? 'wipe the trace away' : VERB[k])); $('prompt').querySelector('b').style.width = (k === 'mend' ? s.rep : k === 'finish' ? W.kill * 100 : me.prog * 100) + '%'; }
+  if (k) { text($('prompt').firstChild, (mobile ? 'Hold the hand to ' : 'Hold ' + keyName('use') + ' to ') + (k === 'trace' && me.evil ? 'wipe the trace away' : VERB[k])); $('prompt').querySelector('b').style.width = (k === 'mend' ? s.rep : k === 'finish' ? W.kill * 100 : me.prog * 100) + '%'; }
   const hop = duel ? 'roll' : 'jump'; if ($('tjump').dataset.is !== hop) { $('tjump').dataset.is = hop; $('tjump').replaceChildren(icon(hop)); $('tjump').setAttribute('aria-label', duel ? 'Dodge roll' : 'Jump'); }
   $('tuse').classList.toggle('ready', !!k); $('tuse').style.setProperty('--q', k ? (k === 'mend' ? s.rep : me.prog * 100) : 0);
 }
@@ -204,20 +227,22 @@ export function evil(e, use) {
 
 // You are hit: a few drops land on your own screen, on the side the blow came from, and dry away
 let drops = [], dropN = 0;
+export function wet() { // painted while the match loads: doing it at the first hit stopped the game for a second
+  if (drops.length) return;
+  drops = Array.from({ length: 6 }, (_, i) => {
+    const n = i % 3, c = document.createElement('canvas'); c.width = c.height = 160; const g = c.getContext('2d'), q = (k) => { const x = Math.sin((n + 1) * 91.7 + k * 47.3) * 4371; return x - Math.floor(x); }, dot = (x, y, r) => { g.beginPath(); g.arc(100 + x, 100 + y, r, 0, 7); g.fill(); }; g.scale(0.8, 0.8);
+    const G = g.createRadialGradient(100, 100, 6, 100, 100, 96); G.addColorStop(0, 'rgba(112,2,8,.95)'); G.addColorStop(0.45, 'rgba(158,8,16,.9)'); G.addColorStop(1, 'rgba(176,14,22,.55)'); g.fillStyle = G;
+    for (let k = 0; k < 9; k++) { const a = k * 2.4 + n, d = 6 + q(k) * 15; dot(Math.cos(a) * d, Math.sin(a) * d, 9 + q(k + 20) * 9); }
+    for (let k = 0; k < 15; k++) { const a = q(k + 40) * 6.3, d = 36 + q(k + 60) * 55; dot(Math.cos(a) * d, Math.sin(a) * d, 1.5 + q(k + 80) * 5); }
+    const e = el('i'); e.append(c); return e;
+  });
+  $('gore').replaceChildren(...drops);
+}
 export function splash(side) {
-  if (!drops.length) {
-    const art = [0, 1, 2].map((n) => { // three different splashes, drawn once
-      const c = document.createElement('canvas'); c.width = c.height = 200; const g = c.getContext('2d'), q = (k) => { const x = Math.sin((n + 1) * 91.7 + k * 47.3) * 4371; return x - Math.floor(x); }, dot = (x, y, r) => { g.beginPath(); g.arc(100 + x, 100 + y, r, 0, 7); g.fill(); };
-      const G = g.createRadialGradient(100, 100, 6, 100, 100, 96); G.addColorStop(0, 'rgba(112,2,8,.95)'); G.addColorStop(0.45, 'rgba(158,8,16,.9)'); G.addColorStop(1, 'rgba(176,14,22,.55)'); g.fillStyle = G;
-      for (let i = 0; i < 9; i++) { const a = i * 2.4 + n, d = 6 + q(i) * 15; dot(Math.cos(a) * d, Math.sin(a) * d, 9 + q(i + 20) * 9); }
-      for (let i = 0; i < 15; i++) { const a = q(i + 40) * 6.3, d = 36 + q(i + 60) * 55; dot(Math.cos(a) * d, Math.sin(a) * d, 1.5 + q(i + 80) * 5); }
-      return 'url(' + c.toDataURL() + ')';
-    });
-    drops = Array.from({ length: 6 }, (_, i) => { const e = el('i'); e.style.backgroundImage = art[i % 3]; return e; }); $('gore').replaceChildren(...drops);
-  }
+  wet();
   for (let i = 0; i < 2; i++) {
     const e = drops[dropN++ % drops.length], a = side + (Math.random() - 0.5) * 1.1, x = 50 + Math.sin(a) * (43 + Math.random() * 6), y = 50 - Math.cos(a) * (40 + Math.random() * 8);
-    e.style.cssText += ';left:' + x + '%;top:' + y + '%;--s:' + (i ? 0.45 + Math.random() * 0.25 : 0.8 + Math.random() * 0.4) + ';--r:' + Math.random() * 360 + 'deg'; e.style.animation = 'none'; void e.offsetWidth; e.style.animation = '';
+    e.style.cssText += ';left:' + x + '%;top:' + y + '%;--s:' + (i ? 0.45 + Math.random() * 0.25 : 0.8 + Math.random() * 0.4) + ';--r:' + Math.random() * 360 + 'deg'; const m = e.getAnimations()[0]; if (m) { m.currentTime = 0; m.play(); }
   }
 }
 
@@ -245,13 +270,17 @@ export function drawMap(s, world, you, view) {
 }
 
 // The strip along the top: which way you face, and where things are
-const WAY = { 0: 'N', 45: 'NE', 90: 'E', 135: 'SE', 180: 'S', 225: 'SW', 270: 'W', 315: 'NW' }; let faced = 99, faceT = 0;
+const WAY = { 0: 'N', 45: 'NE', 90: 'E', 135: 'SE', 180: 'S', 225: 'SW', 270: 'W', 315: 'NW' }; let faced = 99, faceT = 0, ways = null;
+function way() { // every mark drawn once, side by side: writing outlined text each frame is slow on phones
+  if (ways) return ways; ways = document.createElement('canvas'); ways.width = 80 * 24; ways.height = 56; const g = ways.getContext('2d'); g.textAlign = 'center'; g.lineJoin = 'round'; g.strokeStyle = 'rgba(8,10,24,.8)'; g.fillStyle = '#fff'; g.lineWidth = 5;
+  for (let i = 0; i < 24; i++) { const big = WAY[i * 15], x = i * 80 + 40; g.font = (big ? '900 27px ' : '700 19px ') + 'system-ui, sans-serif'; g.globalAlpha = big ? 1 : 0.8; g.strokeText(big || i * 15, x, 27); g.fillText(big || i * 15, x, 27); g.fillRect(x - 1, 33, 2, big ? 9 : 5); }
+  return ways;
+}
 export function compass(s, you, view) {
-  const now = performance.now(); if (Math.abs(view.yaw - faced) < 0.004 && now - faceT < 150) return; faced = view.yaw; faceT = now;
+  const now = performance.now(); if (now - faceT < (Math.abs(view.yaw - faced) < 0.004 ? 150 : 30)) return; faced = view.yaw; faceT = now;
   const g = $('compass').getContext('2d'), W = 720, C = W / 2, k = W / 130, head = (-view.yaw * 180) / Math.PI, at = (d) => C + ((((d - head) % 360) + 540) % 360 - 180) * k;
   g.clearRect(0, 0, W, 56); g.textAlign = 'center'; g.lineJoin = 'round'; g.strokeStyle = 'rgba(8,10,24,.8)'; g.fillStyle = '#fff';
-  for (let d = 0; d < 360; d += 15) { const x = at(d); if (x < -30 || x > W + 30) continue; const big = WAY[d]; g.font = (big ? '900 27px ' : '700 19px ') + 'system-ui, sans-serif'; g.lineWidth = 5; g.globalAlpha = big ? 1 : 0.8; g.strokeText(big || d, x, 27); g.fillText(big || d, x, 27); g.fillRect(x - 1, 33, 2, big ? 9 : 5); }
-  g.globalAlpha = 1;
+  for (let d = 0; d < 360; d += 15) { const x = at(d); if (x < -40 || x > W + 40) continue; g.drawImage(way(), (d / 15) * 80, 0, 80, 56, Math.round(x - 40), 0, 80, 56); }
   const mark = (x, z, c, shape) => { const X = Math.max(70, Math.min(W - 70, at((Math.atan2(x - view.x, -(z - view.z)) * 180) / Math.PI))); g.fillStyle = c; g.lineWidth = 4; g.beginPath(); if (shape) { g.moveTo(X, 34); g.lineTo(X + 8, 44); g.lineTo(X, 54); g.lineTo(X - 8, 44); g.closePath(); } else g.arc(X, 44, 8, 0, 7); g.stroke(); g.fill(); };
   mark(0, 0, '#74e0ff'); for (const [, x, z] of s.L) mark(x, z, '#ffc857', 1); for (const e of s.E) if (e[1] === 'b') mark(e[2], e[3], '#ff4a3c');
   s.P.forEach((p, i) => { if (i !== you && (p[5] === 'down' || s.W?.i === i)) mark(p[0], p[2], s.W?.i === i ? '#ff4be0' : '#ff6b5e', 1); });

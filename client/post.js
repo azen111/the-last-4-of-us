@@ -7,7 +7,7 @@ const FULL = 'varying vec2 v; void main() { v = position.xy * 0.5 + 0.5; gl_Posi
 const pass = (uniforms, fragmentShader, more) => new THREE.ShaderMaterial({ uniforms, vertexShader: FULL, fragmentShader, depthTest: false, depthWrite: false, toneMapped: false, ...more });
 
 export class Post {
-  constructor(r, { samples = 2, steps = 4 } = {}) {
+  constructor(r, { samples = 0, steps = 4 } = {}) {
     this.r = r; this.scale = 1; // how sharp the scene is drawn. The menus and text always stay sharp
     const tri = new THREE.BufferGeometry(); tri.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
     this.cam = new THREE.Camera(); this.quad = new THREE.Mesh(tri); this.quad.frustumCulled = false; this.scene = new THREE.Scene(); this.scene.add(this.quad);
@@ -23,11 +23,20 @@ export class Post {
     this.up = pass({ t: { value: null }, px: { value: new THREE.Vector2() } }, `varying vec2 v; uniform sampler2D t; uniform vec2 px;
       void main() { vec3 c = texture2D(t, v).rgb * 0.25; for (int i = 0; i < 4; i++) { vec2 o = vec2(i < 2 ? -1.0 : 1.0, i % 2 == 0 ? -1.0 : 1.0); c += texture2D(t, v + o * px).rgb * 0.0625 + texture2D(t, v + vec2(o.x * float(i % 3 == 0), o.y * float(i % 3 != 0)) * px).rgb * 0.125; }
         gl_FragColor = vec4(c, 1.0); }`, { blending: THREE.AdditiveBlending, transparent: true });
-    this.mix = pass({ t: { value: null }, b: { value: null }, time: { value: 0 }, evil: { value: 0 }, fear: { value: 0 }, px: { value: new THREE.Vector2() }, crisp: { value: 0 } }, `varying vec2 v; uniform sampler2D t, b; uniform vec2 px; uniform float time, evil, fear, crisp;
+    this.mix = pass({ t: { value: null }, b: { value: null }, time: { value: 0 }, evil: { value: 0 }, fear: { value: 0 }, px: { value: new THREE.Vector2() }, crisp: { value: 0 }, soft: { value: samples ? 0 : 1 } }, `varying vec2 v; uniform sampler2D t, b; uniform vec2 px; uniform float time, evil, fear, crisp, soft;
+      const vec3 W = vec3(0.3, 0.6, 0.1); vec3 tone(vec2 u) { vec3 c = texture2D(t, u).rgb; return c / (1.0 + c); } float lum(vec2 o) { return dot(tone(v + o * px), W); }
       void main() {
         vec2 c = v - 0.5; float r = dot(c, c);
         vec2 bend = c * r * 0.03 * fear; // when the witch is close the edges of the picture split
         vec3 col = fear > 0.01 ? vec3(texture2D(t, v - bend).r, texture2D(t, v).g, texture2D(t, v + bend).b) : texture2D(t, v).rgb;
+        if (soft > 0.5) { // smooths jagged edges: finds which way an edge runs and blends along it
+          float a = lum(vec2(-0.5, -0.5)), b1 = lum(vec2(0.5, -0.5)), d = lum(vec2(-0.5, 0.5)), e = lum(vec2(0.5, 0.5)), m = dot(col / (1.0 + col), W), lo = min(m, min(min(a, b1), min(d, e))), hi = max(m, max(max(a, b1), max(d, e)));
+          if (hi - lo > max(0.02, hi * 0.11)) {
+            vec2 dir = vec2(-((a + b1) - (d + e)), (a + d) - (b1 + e)); dir = clamp(dir / (min(abs(dir.x), abs(dir.y)) + max((a + b1 + d + e) * 0.03, 0.004)), -8.0, 8.0) * px;
+            vec3 p = (tone(v - dir / 6.0) + tone(v + dir / 6.0)) * 0.5, q = p * 0.5 + (tone(v - dir * 0.5) + tone(v + dir * 0.5)) * 0.25; float l = dot(q, W); if (l < lo || l > hi) q = p;
+            col = q / max(vec3(0.02), 1.0 - q);
+          }
+        }
         if (crisp > 0.01) { vec3 n = min(texture2D(t, v + vec2(px.x, 0.0)).rgb, 4.0) + min(texture2D(t, v - vec2(px.x, 0.0)).rgb, 4.0) + min(texture2D(t, v + vec2(0.0, px.y)).rgb, 4.0) + min(texture2D(t, v - vec2(0.0, px.y)).rgb, 4.0); vec3 k = min(col, 4.0); col += clamp((k - n * 0.25) * crisp, -0.25 * k, 0.25 * k); } // wins back detail when drawn smaller
         col += texture2D(b, v).rgb * (0.24 + evil * 0.12);
         gl_FragColor = vec4(col, 1.0);
@@ -46,7 +55,9 @@ export class Post {
     this.full = [w, h]; w = Math.max(4, Math.floor(w * this.scale)); h = Math.max(4, Math.floor(h * this.scale)); if (w === this.w && h === this.h) return; this.w = w; this.h = h;
     this.main.setSize(w, h); this.chain.forEach((c, i) => c.setSize(Math.max(2, w >> (i + 1)), Math.max(2, h >> (i + 1))));
   }
+  finer(samples) { if (samples === this.main.samples) return; this.main.dispose(); this.main.samples = samples; this.mix.uniforms.soft.value = samples ? 0 : 1; } // real edge smoothing, for fast computers
   sharp(scale) { this.scale = scale; if (this.full) this.resize(...this.full); }
+  compile() { for (const [m, to] of [[this.down, this.chain[0]], [this.up, this.chain[0]], [this.mix, null]]) { this.quad.material = m; this.r.setRenderTarget(to); this.r.compile(this.scene, this.cam); } }
   go(mat, to) { this.quad.material = mat; this.r.setRenderTarget(to); this.r.render(this.scene, this.cam); }
   render(scene, cam, { time = 0, evil = 0, fear = 0 } = {}) {
     const r = this.r, C = this.chain, D = this.down.uniforms, U = this.up.uniforms, X = this.mix.uniforms;

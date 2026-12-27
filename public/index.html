@@ -34,7 +34,8 @@
     <p id="err" class="err" role="alert"></p>
     <p class="how desk"><b>WASD</b> move · <b>Mouse</b> look · <b>Click</b> attack · <b>Q</b> special · <b>E</b> hold to use · <b>Space</b> jump · <b>Enter</b> chat</p>
     <button id="ios" class="ghostbtn" hidden>Play full screen on iPhone</button>
-    <p class="how touch">Left thumb moves. Drag on the right to look. The left bow, sword or staff button also attacks. Hold the hand button to use things.</p></div>
+    <p class="how touch">Left thumb moves. Drag on the right to look. The left bow, sword or staff button also attacks. Hold the hand button to use things.</p>
+    <button id="ctl1" class="ghostbtn">Change controls</button></div>
   </div>
 </main>
 
@@ -89,10 +90,19 @@
   <label for="sens">Look speed</label><input id="sens" type="range" min="0.3" max="2.5" step="0.1" value="1">
   <label for="gfx">Graphics</label><select id="gfx"><option value="auto">Automatic</option><option value="high">Best looking</option><option value="mid">Balanced</option><option value="low">Fastest</option></select>
   <p class="how desk"><b>WASD</b> move · <b>Mouse</b> look · <b>Click</b> attack · <b>Q</b> special · <b>E</b> hold to use · <b>Space</b> jump · <b>Enter</b> chat · <b>M</b> map</p>
+  <button id="ctl2" class="ghostbtn">Change controls</button>
   <button id="quit" class="ghostbtn">Leave the match</button></div></div>
 <div id="iosguide" hidden><div class="card"><h2>Full screen on iPhone</h2><p class="note">Apple does not let any iPhone browser go full screen, so add the game to your Home Screen. It takes ten seconds, once.</p>
   <ol><li>Open this page in <b>Safari</b>.</li><li>Tap <b>Share</b> <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M8 7l4-4 4 4M6 11H5v10h14V11h-1" fill="none" stroke="currentColor" stroke-width="2"/></svg>. If you don't see it, tap <b>•••</b> first.</li><li>Scroll down and tap <b>Add to Home Screen</b>. Leave <b>Open as Web App</b> on if it is shown.</li><li>Tap <b>Add</b>, then open <b>Last 4 of Us</b> from your Home Screen and type the room code.</li></ol>
   <button id="iosok" class="big">Got it</button></div></div>
+<div id="keys" hidden><div class="card"><h2>Your keys</h2><p class="note">Click a key, then press the new one.</p><div id="keylist"></div><p id="keynote" role="status"></p>
+  <div class="row"><button id="kreset" class="ghostbtn">Reset</button><button id="kdone" class="big">Done</button></div></div></div>
+<div id="edit" hidden><div id="epads"></div><div id="ebox"><b id="ename">Tap a button</b><span id="ehelp">Drag a button to move it</span>
+  <label for="esize">Size</label><input id="esize" type="range" min="0.6" max="1.7" step="0.05" value="1"><label for="esee">Visibility</label><input id="esee" type="range" min="0.3" max="1.15" step="0.05" value="1">
+  <div class="row"><button id="ereset" class="ghostbtn">Reset</button><button id="edone" class="big">Done</button></div></div></div>
+<div id="loading" hidden><div id="lhead"><h2>To the cursed island</h2><p id="llevel"></p></div><div id="lcards"></div>
+  <div id="lfoot"><div id="lbar"><i></i></div><p id="lwait" role="status"></p><p id="ltip"></p></div>
+  <div id="lcount" aria-live="assertive"><small>Starts in</small><b></b></div></div>
 <div id="film" hidden><p id="filmtext"></p><button id="skip" class="ghostbtn">Skip</button></div>
 <div id="net" hidden>Connection lost. Getting you back in...</div>
 <script src="bundle.js"></script>

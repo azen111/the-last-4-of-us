@@ -88,12 +88,38 @@ function cloth(list, kind) {
   g.morphAttributes.position = kind === 'skirt'
     ? [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([side, way]) => morph((x, z, t) => { const k = on(x, side) * Math.min(1, Math.max(0, way * z * 5 + 0.35)) * t2(t); return [0, k * 0.12, way * k * 0.5]; }))
     : [morph((x, z, t) => [0, t * t * 0.3, t * t * 0.5]), morph((x, z, t) => [Math.sin(t * 5) * 0.07 * t, 0, Math.sin(x * 9 + t * 7) * 0.1 * t])];
-  const m = new THREE.Mesh(g, solid); m.castShadow = m.receiveShadow = true; m.frustumCulled = false;
+  const m = new THREE.Mesh(g, once('mat' + kind, solidMaterial)); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; // a material of its own: one shared by moving cloth and stiff parts is set up again for every part, every frame
   const o = new THREE.Group(); o.add(m); return o;
 }
 const at = (o, x, y, z) => { o.position.set(x, y, z); return o; };
 const copy = (o) => o.clone(); // shares geometry
 const once = (k, f) => { if (!made.has(k)) made.set(k, f()); return made.get(k); };
+
+/** Joins the stiff parts of a figure into one mesh with a bone for each part, so it is drawn in one go instead of
+ *  twenty. The parts' own groups stay and move as before. `name` says which figures share a shape; `size` is how far
+ *  it reaches from its middle, `up`. Returns the skeleton, which must be disposed of with the figure. */
+export function knit(root, name, size = 2.4, up = 1) {
+  const sets = new Map(), bones = [], look = (o) => {
+    if (!o.visible) return; // what comes and goes stays apart
+    for (const c of [...o.children]) look(c);
+    if (!o.isMesh || !o.material.vertexColors || o.geometry.morphAttributes.position || o.children.length) return;
+    let n = bones.indexOf(o.parent); if (n < 0) n = bones.push(o.parent) - 1;
+    if (!sets.has(o.material)) sets.set(o.material, []); sets.get(o.material).push([o, n]);
+  };
+  look(root); if (!bones.length) return null;
+  const skeleton = new THREE.Skeleton(bones, bones.map(() => new THREE.Matrix4())); let i = 0;
+  for (const [mat, list] of sets) {
+    const geo = once('knit' + name + i++, () => mergeGeometries(list.map(([m, n]) => {
+      const g = (m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone()), c = g.attributes.position.count, at = new Uint8Array(c * 4), w = new Uint8Array(c * 4); for (let k = 0; k < c; k++) { at[k * 4] = n; w[k * 4] = 255; }
+      for (const a in g.attributes) if (!['position', 'normal', 'color', 'surf'].includes(a)) g.deleteAttribute(a);
+      g.setAttribute('skinIndex', new THREE.BufferAttribute(at, 4)); g.setAttribute('skinWeight', new THREE.BufferAttribute(w, 4, true)); return g;
+    })));
+    const s = new THREE.SkinnedMesh(geo, mat === solid ? once('matskin', solidMaterial) : mat === glow ? once('matglow', () => glow.clone()) : mat);
+    s.castShadow = list[0][0].castShadow; s.receiveShadow = list[0][0].receiveShadow; s.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, up, 0), size);
+    for (const [m] of list) m.removeFromParent(); s.bind(skeleton, new THREE.Matrix4()); root.add(s);
+  }
+  return skeleton;
+}
 
 // ---- People ---------------------------------------------------------------------------------------
 export const HIP = 1.06, NECK = 0.9, WAIST = 0.12, SHOULDER = 0.63; // the last three measured up from the hips

@@ -259,7 +259,7 @@ function apply(h, p, P, dt, time, s) {
     h.handL.parent.updateWorldMatrix(true, false); Y.set(sin(h.root.rotation.y), 0, cos(h.root.rotation.y)); Z.set(0, 1, 0); X.crossVectors(Y, Z);
     Q.setFromRotationMatrix(M.makeBasis(X, Y, Z)); h.handL.parent.getWorldQuaternion(Q2).invert(); h.handL.quaternion.slerp(Q2.multiply(Q), h.bow);
   }
-  const free = h.held === 'mendfriend' || h.held === 'fly' || h.held === 'plead' || h.clip?.name === 'helpup' || (h.clip?.name === 'rise' && h.clip.t < 0.8); h.handR.visible = h.handL.visible = !free; // hands free for a friend
+  const free = h.held === 'mendfriend' || h.held === 'fly' || h.held === 'plead' || h.clip?.name === 'helpup' || (h.clip?.name === 'rise' && h.clip.t < 0.8); for (const o of [h.handR, h.handL]) o.children[0].scale.setScalar(free ? 1e-4 : 1); // hands free for a friend
   if (P.two > 0.01) { h.armR.updateWorldMatrix(true, true); reach(h.armL, h.elbowL, h.chest.worldToLocal(h.handR.localToWorld(STAFF[h.cls] ? T.set(0, 0.24, 0) : T.set(0, 0, -0.42))), -1, P.two); }
   // Cloth: the skirt gives way to each knee, the cape swings behind like a weight on a string
   const m = h.skirtMorph; if (m) { const l = [h.legL.rotation.x + P.hx, h.legR.rotation.x + P.hx], f = [P.az - P.hf, P.bZ - P.hf]; for (let i = 0; i < 2; i++) { m[i] = STAFF[h.cls] ? clamp(l[i] * 1.2, 0, 1.6) : clamp(l[i] * 0.85 - 0.1, 0, 1.25); m[i + 2] = clamp(-f[i] * 1.5 - 0.1, 0, 1.2); } }

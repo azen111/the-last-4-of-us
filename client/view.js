@@ -8,6 +8,7 @@ import * as X from './surface.js';
 import * as R from './rig.js';
 import { Film, bat } from './scenes.js';
 import { Post } from './post.js';
+import { clone as copyFigure } from 'three/addons/utils/SkeletonUtils.js';
 
 const { lerp, ease } = R;
 const clampTo = (v, m) => Math.max(-m, Math.min(m, v));
@@ -24,7 +25,7 @@ const bloodOf = (k) => (k === 'z' || k === 'zombie' ? BLOOD.zombie : BLOOD.dark)
 const LEVEL = {
   low: { simple: true, shadow: 0, reach: 0, lamps: 1, grass: 0, meadow: 0, ratio: 1.1, mist: 0, flakes: 350, glow: 0 },
   mid: { simple: false, shadow: 1024, reach: 19, lamps: 1, grass: 3000, meadow: 40, ratio: 1.5, mist: 6, flakes: 750, glow: 4 },
-  high: { simple: false, shadow: 1536, reach: 28, lamps: 2, grass: 8500, meadow: 60, ratio: 1.5, mist: 16, flakes: 1900, glow: 5 },
+  high: { simple: false, shadow: 1536, reach: 28, lamps: 1, grass: 8500, meadow: 60, ratio: 1.5, mist: 16, flakes: 1900, glow: 5 },
 };
 
 function softDot() {
@@ -76,7 +77,7 @@ export class View {
     this.post = this.q.glow ? new Post(this.r, { steps: this.q.glow }) : null;
     this.cam = new THREE.PerspectiveCamera(62, 1, 0.1, 420);
     this.dot = softDot(); this.circle = runeCircle(); this.fadeUp = fadeUp(); this.splat = splat(); this.film = null;
-    this.slow = 0;
+    this.good = 0;
     this.resize();
     new ResizeObserver(() => this.resize()).observe(canvas); // iPhones report the new size late when turned
   }
@@ -88,27 +89,45 @@ export class View {
     this.cam.updateProjectionMatrix();
   }
   draw(s = this.scene) {
-    const sh = this.r.shadowMap; sh.autoUpdate = !this.lazy; if (this.lazy && (this.odd = !this.odd)) sh.needsUpdate = true;
+    const sh = this.r.shadowMap; sh.autoUpdate = false; if ((this.odd = !this.odd)) sh.needsUpdate = true; // shadows move every second frame
     if (this.post) this.post.render(s, this.cam, { time: this.clock || 0, evil: this.gloom || 0, fear: this.fear || 0 }); else this.r.render(s, this.cam);
     for (const p of this.r.info.programs) if (!p.kept) { p.kept = true; p.usedTimes++; } // else a spell's shader is thrown away with it and built again next time, which stutters
   }
+  // The graphics card prepares its drawing programs side by side, and the page stays alive meanwhile. Asked for one at a time they took ten seconds
+  async ready(tell, from = 0, to = 0) {
+    const all = [...this.r.info.programs], end = performance.now() + 25000; let left = all.length;
+    while ((left = all.filter((p) => !p.isReady()).length) && performance.now() < end) { await new Promise((r) => setTimeout(r, 40)); if (await tell?.(from + (to - from) * (1 - left / all.length), true)) return false; }
+    return true;
+  }
+  /** The slow first part of loading, done while the players are still in the lobby */
+  prepare() {
+    if (this.env || this.q.simple) return this.skyReady; const p = new THREE.PMREMGenerator(this.r), t = new THREE.Scene(); t.add(X.sky());
+    return (this.skyReady ||= (async () => {
+      if (p._setSize && p._allocateTargets) { p._setSize(256); const to = p._allocateTargets(), old = this.r.getRenderTarget(); this.r.setRenderTarget(to); for (const m of [p._ggxMaterial, p._blurMaterial]) if (m) this.r.compile(new THREE.Mesh(new THREE.BufferGeometry(), m), this.cam); this.r.compile(t, this.cam); this.r.setRenderTarget(old); await this.ready(); to.dispose(); }
+      if (!this.env) this.env = p.fromScene(t, 0.02, 0.1, 500).texture; p.dispose();
+    })());
+  }
   // Draws one of everything once while the match loads, so nothing has to be prepared in the middle of a fight
-  warm() {
+  async warm(tell) {
     const g = new THREE.Group(), s = this.scene, box = new THREE.PlaneGeometry(0.1, 0.1), B = (o) => new THREE.Mesh(box, new THREE.MeshBasicMaterial(o)), add = THREE.AdditiveBlending, D = THREE.DoubleSide;
-    for (const k of ['z', 'c', 's', 'b']) g.add(M.enemy(k).root);
+    for (const k of ['z', 'c', 's', 'b']) g.add(this.spawn(k).root);
     g.add(M.witch().root, M.runeStone(), M.trace(this.circle), M.darkCrystal(), this.tag('.', '#fff'));
     for (const map of [undefined, this.dot]) for (const side of [THREE.FrontSide, D]) for (const fog of [true, false]) g.add(B({ map, side, fog, transparent: true }));
     g.add(B({}), B({ side: D }), new THREE.Mesh(box, new THREE.MeshStandardMaterial({ flatShading: true })), new THREE.Mesh(box, new THREE.MeshStandardMaterial({})));
     const bare = new THREE.BufferGeometry(); bare.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 0.1, 0, 0, 0, 0.1, 0], 3)); for (const fog of [true, false]) g.add(new THREE.Mesh(bare, new THREE.MeshBasicMaterial({ fog, side: D, transparent: true, blending: add })));
     g.add(new THREE.Sprite(new THREE.SpriteMaterial({ map: this.dot, blending: add })), new THREE.Line(box, new THREE.LineBasicMaterial({ transparent: true })));
-    { const body = M.runeStone(); let skin; body.traverse((o) => { if (o.isMesh && o.geometry.attributes.surf) skin ||= o.geometry; }); // the see-through copies of a hero: ghosts, the hidden Assassin, the trail of a dash
-      if (skin) for (const recv of [true, false]) for (const cast of [true, false]) for (const blending of [THREE.NormalBlending, add]) { const o = new THREE.Mesh(skin, new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, blending })); o.receiveShadow = recv; o.castShadow = cast; g.add(o); } }
-    this.hagReady = M.witch(); const clear = X.seeThrough(X.solidMaterial(), 3, 5.4); this.trash.push({ geometry: { dispose() {} }, material: clear }); for (const r of [this.hagReady.root, this.portal.root]) r.traverse((o) => { if (o.material?.vertexColors && !o.material.transparent) o.material = clear; }); // both fade out right in front of the camera g.add(this.hagReady.root);
+    { const had = {}, faint = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false }); // the see-through copies of every kind of body part: ghosts, the hidden Assassin, the trail of a dash
+      for (const r of [...this.heroes.map((h) => h.body), ...g.children.slice(0, 4)]) r.traverse((o) => { if (!o.isMesh) return; for (const recv of [true, false]) { const k = (o.geometry.morphAttributes.position?.length || 0) + '|' + !!o.isSkinnedMesh + recv + !!o.geometry.morphAttributes.normal; if (had[k]) continue; const c = (had[k] = o.clone(false)); c.material = faint; c.receiveShadow = recv; c.visible = true; } }); g.add(...Object.values(had)); }
+    this.hagReady = M.witch(); const kinds = {}, clear = (o) => (kinds[(o.geometry.morphAttributes.position?.length || 0) + (o.isSkinnedMesh ? 's' : '') + o.receiveShadow] ||= X.seeThrough(X.solidMaterial(), 3, 5.4)); // one for each kind of shape, or each would be set up again every frame
+    this.portalBones = M.knit(this.portal.root, 'portal', 14, 3); for (const r of [this.hagReady.root, this.portal.root]) r.traverse((o) => { if (o.material?.vertexColors && !o.material.transparent) o.material = clear(o); }); for (const k in kinds) this.trash.push({ geometry: { dispose() {} }, material: kinds[k] }); // both fade out right in front of the camera g.add(this.hagReady.root);
     { const h = this.hagReady; h.rags = this.rags(); h.bats = Array.from({ length: this.low ? 5 : 9 }, bat); h.shadow = this.onGround(new THREE.RingGeometry(0.86, 1, 40), { color: 0xb45cff });
       h.glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.dot, color: 0xff3ce0, transparent: true, depthWrite: false, blending: add })); h.glow.position.set(0, 0.17, -0.19); h.head.add(h.glow); h.halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.dot, transparent: true, depthWrite: false, blending: add, fog: false })); h.halo.position.y = 1.35; h.root.add(h.halo); h.scythe = scythe(); h.root.add(h.scythe); h.danger = this.onGround(new THREE.RingGeometry(0.95, 1, 64), { color: 0xff1a0a }); h.lock = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.dot, color: 0xffffff, transparent: true, depthTest: false, depthWrite: false, fog: false })); g.add(h.root, h.rags, h.shadow, h.danger, h.lock, ...h.bats); }
     this.storm.visible = this.gateSeal.visible = true; g.traverse((o) => { o.frustumCulled = false; }); g.position.set(0, 2, -6); s.add(g);
-    this.cam.position.set(0, 3, 0); this.cam.lookAt(0, 2, -6); this.cam.updateMatrixWorld(); this.aimMoon({ x: 0, y: 0, z: -6 }); this.draw(s);
+    this.cam.position.set(0, 3, 0); this.cam.lookAt(0, 2, -6); this.cam.updateMatrixWorld(); this.aimMoon({ x: 0, y: 0, z: -6 });
+    this.r.setRenderTarget(this.post ? this.post.main : null); this.r.compile(s, this.cam); this.post?.compile(); this.r.setRenderTarget(null);
+    if (!await this.ready(tell, 0.72, 0.92)) return false; this.draw(s);
     this.storm.visible = this.gateSeal.visible = false; s.remove(g); { const h = this.hagReady; g.remove(h.root, h.rags, h.shadow, h.danger, h.lock, ...h.bats); }
+    return true;
   }
   floor(x, z) { return height(x, z) + (this.sunk > 0.5 ? 0 : steps(x, z)); }
   /** Starts one of the short films in scenes.js */
@@ -135,13 +154,15 @@ export class View {
     if (!this.env) { const p = new THREE.PMREMGenerator(this.r), t = new THREE.Scene(); t.add(X.sky()); this.env = p.fromScene(t, 0.02, 0.1, 500).texture; p.dispose(); }
     s.environment = this.env; s.environmentIntensity = 1.6;
   }
-  build(world, players, you) {
+  async build(world, players, you, tell = () => {}) { // in pieces, so the loading screen keeps moving. tell() answers true when nobody is waiting for this any more
     this.clear(); this.film = null; this.calm = (this.clock || 0) + 5; this.bolt = 0; this.gloom = 0; this.dying = []; this.resize();
     const s = (this.scene = new THREE.Scene());
     this.world = world; this.you = you;
     s.fog = new THREE.FogExp2(NIGHT, FOG);
+    await this.prepare(); if (await tell(0.12) || this.scene !== s) return false;
     this.dome = X.sky(); s.add(this.dome); this.surround(s); this.lights(s);
 
+    if (await tell(0.15)) return false;
     // Ground, with worn paths out to each shrine
     const n = this.low ? 110 : 190, g = new THREE.PlaneGeometry(270, 270, n, n).rotateX(-Math.PI / 2), p = g.attributes.position, c = new THREE.Color();
     const path = (x, z) => { // 1 in the middle of a path, 0 away from it
@@ -163,6 +184,7 @@ export class View {
     this.grass = null;
     if (this.q.grass) { const map = X.groundMap(path); this.grass = X.grass(this.q.grass, this.q.meadow, map); s.add(this.grass); this.trash.push(this.grass, { geometry: map }); }
 
+    if (await tell(0.35)) return false;
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), v = new THREE.Vector3(), sc = new THREE.Vector3();
     const place = (geo, mat, list, sink = 0, split = false) => {
       if (split) { // one mesh per part of the island, so whatever is out of sight is not drawn
@@ -188,7 +210,7 @@ export class View {
     this.shrines = world.shrines.map((o) => { const h = M.shrine(); h.root.position.set(o.x, height(o.x, o.z), o.z); h.root.rotation.y = o.yaw; s.add(h.root); return h; });
     this.portal = M.portal(); this.portal.root.position.y = height(0, 0); s.add(this.portal.root);
 
-    this.heroes = players.map((pl, i) => this.addHero(pl, i !== you));
+    this.heroes = []; for (const [i, pl] of players.entries()) { if (await tell(0.45 + i * 0.07)) return false; this.heroes.push(this.addHero(pl, i !== you)); }
     this.enemies = new Map(); this.looseMesh = new Map(); this.shots = new Map(); this.taken = new Set(); this.flying = new Map(); this.traces = new Map(); this.crystals = []; this.hag = this.beacon = null;
     this.effects = [];
     this.bits = new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.62), new THREE.MeshBasicMaterial({ color: 0xffffff }), BITS);
@@ -222,11 +244,12 @@ export class View {
     this.gateSeal = new THREE.Group(); this.gateSeal.visible = false; this.gateSeal.position.y = height(0, 0) + 4.4;
     for (const z of [0.35, -0.35]) { const o = new THREE.Mesh(new THREE.PlaneGeometry(7.6, 7.6), new THREE.MeshBasicMaterial({ map: this.circle, color: 0xff2fd0, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false })); o.position.z = z; this.gateSeal.add(o); }
     for (let i = 0; i < 9; i++) { const a = i * 0.7 + 0.2, o = new THREE.Mesh(new THREE.ConeGeometry(0.24, 8.4, 6), new THREE.MeshStandardMaterial({ color: 0x1a0626, roughness: 0.5, emissive: 0x3c0a5e })); o.rotation.z = a; o.position.set(Math.sin(a) * 0.6, Math.cos(a) * -0.6, (i % 3 - 1) * 0.3); this.gateSeal.add(o); }
-    s.add(this.gateSeal); this.warm();
+    s.add(this.gateSeal); if (await tell(0.72)) return false; if (!await this.warm(tell) || await tell(0.92)) return false;
+    this.cam.position.set(9, 4.2, 11); this.cam.lookAt(0, 2.6, 0); this.cam.updateMatrixWorld(); this.calibrate(); return true;
   }
   clear() {
     if (!this.scene) return;
-    this.scene.traverse((o) => { if (o.isInstancedMesh) o.dispose(); });
+    this.scene.traverse((o) => { if (o.isInstancedMesh) o.dispose(); o.skeleton?.dispose(); });
     for (const o of this.trash || []) { o.geometry.dispose(); o.material?.dispose(); }
     this.scene = null;
   }
@@ -241,7 +264,7 @@ export class View {
     return o;
   }
   addHero(p, tagged) {
-    const h = M.hero(p.cls);
+    const h = M.hero(p.cls); h.bones = M.knit(h.body, p.cls, 2.8, 1.1);
     h.cls = p.cls; h.slide = { x: 0, z: 0 }; h.swings = 0;
     if (p.cls === 'archer') { h.nock = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.018, 0.86), new THREE.MeshBasicMaterial({ color: 0xe8dcc0 })); h.nock.visible = false; h.body.add(h.nock); }
     if (tagged) { h.tag = this.tag(p.name, M.HERO_COLOR[p.cls]); h.root.add(h.tag); }
@@ -306,14 +329,14 @@ export class View {
     this.add(fill, len, (k) => { this.lay(fill, x, z, r * Math.max(0.05, k), 0, 0.11); fill.material.opacity = 0.3 + k * 0.35; });
   }
   after(h, color) { // a fading copy, left behind by a dash
-    const m = new THREE.MeshBasicMaterial({ color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }), o = new THREE.Group(), b = h.body.clone();
-    b.traverse((c) => { if (c.isMesh) { c.material = m; c.castShadow = c.receiveShadow = false; } }); o.position.copy(h.root.position); o.rotation.copy(h.root.rotation); o.add(b);
-    this.add(o, 0.38, (k) => { m.opacity = (1 - k) * 0.42; }, () => m.dispose());
+    const m = new THREE.MeshBasicMaterial({ color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }), o = new THREE.Group(), b = copyFigure(h.body); let bones;
+    b.traverse((c) => { if (c.isMesh) { bones ||= c.skeleton; c.material = m; c.castShadow = c.receiveShadow = false; } }); o.position.copy(h.root.position); o.rotation.copy(h.root.rotation); o.add(b);
+    this.add(o, 0.38, (k) => { m.opacity = (1 - k) * 0.42; }, () => { m.dispose(); bones?.dispose(); });
   }
   skin(h, kind) { // solid, ghost, or a shade while hidden
     if (h.skinned === kind) return; h.skinned = kind;
     const mat = kind === 'solid' ? null : new THREE.MeshBasicMaterial(kind === 'ghost' ? { color: 0x9fd8ff, transparent: true, opacity: 0.28, depthWrite: false } : { color: 0x59606e, transparent: true, opacity: 0.36, depthWrite: false });
-    h.body.traverse((m) => { if (!m.isMesh) return; m.userData.own ||= m.material; m.material = mat || m.userData.own; m.castShadow = !mat; });
+    h.body.traverse((m) => { if (!m.isMesh) return; m.userData.own ||= m.material; m.userData.cast ??= m.castShadow; m.material = mat || m.userData.own; m.castShadow = !mat && m.userData.cast; });
   }
   ring(x, z, radius, color, len = 0.5) {
     const o = this.onGround(new THREE.RingGeometry(0.8, 1, 44, 2), { color });
@@ -395,7 +418,7 @@ export class View {
     else { const m = new THREE.Mesh(new THREE.IcosahedronGeometry(0.72, 1), new THREE.MeshStandardMaterial({ color: 0x9cc8e4, roughness: 0.25, flatShading: true })); m.castShadow = true; o = { root: new THREE.Group(), ice: m }; o.root.add(m); const x = p.x - Math.sin(yaw) * 1.5, z = p.z - Math.cos(yaw) * 1.5; o.root.position.set(x, this.floor(x, z) - 0.7, z); this.scene.add(o.root); }
     h.load = { o, id, t: 0, from: o.root.position.clone(), turn: o.root.quaternion.clone(), dug: !!id };
   }
-  unload(h) { const l = h.load; if (l) { this.scene.remove(l.o.root); h.load = null; } return l; }
+  unload(h) { const l = h.load; if (l) { this.scene.remove(l.o.root); l.o.bones?.dispose(); h.load = null; } return l; }
   letGo(i) { const l = this.unload(this.heroes[i]); if (!l) return; if (l.id) this.taken.delete(l.id); else this.burst(l.o.root.position.x, l.o.root.position.y, l.o.root.position.z, 0xbfe6ff, 12, 4, 0.2); }
   // Lying across `at`, face up and struggling
   carryBody(o, at, turn, time) {
@@ -622,7 +645,8 @@ export class View {
     this.burst(x, height(x, z) + 1, z, k === 'zombie' ? 0x8fb46b : 0x8a5cd6, 7, 4, 0.17);
     this.drop(id);
   }
-  drop(id) { this.taken.delete(id); for (const h of this.heroes) if (h.load?.id === id) this.unload(h); const f = this.flying.get(id); if (f) { this.scene.remove(f.root); } const e = this.enemies.get(id); if (e) { this.scene.remove(e.root); this.enemies.delete(id); } }
+  drop(id) { this.taken.delete(id); for (const h of this.heroes) if (h.load?.id === id) this.unload(h); const f = this.flying.get(id); if (f) { this.scene.remove(f.root); f.bones?.dispose(); } const e = this.enemies.get(id); if (e) { this.scene.remove(e.root); e.bones?.dispose(); this.enemies.delete(id); } }
+  spawn(k) { const o = M.enemy(k); o.bones = M.knit(o.body, k, k === 'b' ? 6 : 2.4, k === 'b' ? 2.4 : 1.1); return o; }
   hit(id, by) {
     const e = this.enemies.get(id); if (!e) return; e.pop = 0.16; const p = e.root.position, q = this.heroes[by]?.root.position || p, big = e.k === 'b', d = Math.hypot(q.x - p.x, q.z - p.z) || 1, out = big ? 1.3 / d : 0; // the King is wide: he bleeds where he is struck
     this.blood(bloodOf(e.k), p.x + (q.x - p.x) * out, p.y + (big ? 2 : 1.15), p.z + (q.z - p.z) * out, big ? p.x : q.x, big ? p.z : q.z, big ? 8 : 9, 0.95);
@@ -717,7 +741,7 @@ export class View {
     for (const e of f.enemies) {
       if (this.taken.has(e.id)) continue; seen.add(e.id); // taken: in the Brute's hands
       let o = this.enemies.get(e.id);
-      if (!o) { o = M.enemy(e.k); s.add(o.root); this.enemies.set(e.id, o); }
+      if (!o) { o = this.spawn(e.k); s.add(o.root); this.enemies.set(e.id, o); }
       if (e.k === 's') {
         o.lit = f.players.some((p) => p.st === 'up' && (p.x - e.x) ** 2 + (p.z - e.z) ** 2 < (p.light ? 14 : p.cls === 'archer' ? 11 : 6) ** 2)
           || (!f.dark && this.world.lanterns.some((l) => (l.x - e.x) ** 2 + (l.z - e.z) ** 2 < 81));
@@ -725,7 +749,7 @@ export class View {
       this.poseEnemy(o, e, dt, time); o.root.visible = !film;
     }
     for (const id of [...this.enemies.keys()]) if (!seen.has(id)) this.drop(id);
-    this.dying = this.dying.filter((o) => { const p = o.root.position; R.poseKing(o, { x: p.x, z: p.z, y: this.floor(p.x, p.z), yaw: o.yaw }, dt, time); if (Math.random() < dt * 30) this.burst(p.x, this.floor(p.x, p.z) + Math.random() * 3.5, p.z, Math.random() < 0.5 ? 0x8a3cd6 : 0x4a5a3a, 5, 5, 0.26); if (o.do && o.do.t < 2.6) return true; s.remove(o.root); return false; });
+    this.dying = this.dying.filter((o) => { const p = o.root.position; R.poseKing(o, { x: p.x, z: p.z, y: this.floor(p.x, p.z), yaw: o.yaw }, dt, time); if (Math.random() < dt * 30) this.burst(p.x, this.floor(p.x, p.z) + Math.random() * 3.5, p.z, Math.random() < 0.5 ? 0x8a3cd6 : 0x4a5a3a, 5, 5, 0.26); if (o.do && o.do.t < 2.6) return true; s.remove(o.root); o.bones?.dispose(); return false; });
 
     this.prints.visible = this.stains.visible = !film; this.shade.visible = !this.moon.castShadow;
     if (this.shade.visible) {
@@ -838,20 +862,30 @@ export class View {
     this.moon.position.copy(t).addScaledVector(X.MOON, 55);
   }
   sharpness(ratio) {
-    this.slow = 0; if (this.post) { this.post.sharp(ratio / this.maxSharp); this.ratio = ratio; } else { this.ratio = ratio; this.r.setPixelRatio(ratio); this.resize(); }
-    this.lazy = ratio < this.maxSharp; // shadows then move every second frame. Switching them off would rebuild every shader, a freeze of seconds
+    if (this.post) { this.post.sharp(ratio / this.maxSharp); this.ratio = ratio; } else { this.ratio = ratio; this.r.setPixelRatio(ratio); this.resize(); }
   }
-  pace(dt) { // draw fewer pixels when the device cannot keep up
+  /** Times the finished picture on this device while the match loads, and starts with as many pixels as it can draw 60 times a second */
+  calibrate(goal = 12.5) {
+    if (!this.scene || document.hidden) return; const g = this.r.getContext(), px = new Uint8Array(4), now = () => performance.now();
+    const run = (n) => { const t = now(); for (let i = 0; i < n; i++) this.draw(); this.r.setRenderTarget(null); g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, px); return (now() - t) / n; };
+    const time = () => { run(2); return [run(4), run(4), run(4)].sort((x, y) => x - y)[1]; }; // several pictures at once, an even number: shadows are only drawn in every second one
+    this.post?.finer(0); this.sharpness(this.maxSharp); for (const t = now(); now() - t < 450;) run(2); // a graphics card at rest runs slowly: wake it up, or the numbers come out twice too high
+    const full = time(); this.top = this.maxSharp; this.probe = null; this.good = 0; this.took = [full];
+    if (full < 5 && this.post) this.post.finer(4); if (full <= goal) return;
+    const low = this.least; this.sharpness(low); const least = time(), k = (low / this.maxSharp) ** 2, per = Math.max(0.01, (full - least) / (1 - k)), rest = full - per; this.took.push(least);
+    this.sharpness(Math.min(this.maxSharp, Math.max(least < 20 ? this.maxSharp * 0.8 : low, this.maxSharp * Math.sqrt(Math.max(0, goal - rest) / per)))); // a card that is still waking up looks slower than it is, so only a really slow one starts low if (least > 27) this.onSlow?.();
+  }
+  get least() { return Math.min(this.maxSharp, Math.max(0.6, this.maxSharp * 0.5)); }
+  // Draws fewer pixels when frames come late, more again when there is room. A screen shows 60 or 30 and nothing between,
+  // so a small step down can seem to do nothing: it keeps going down until frames come on time, then climbs back to what holds
+  pace(dt) {
     if (dt > 0.2 || this.clock < (this.calm || 0)) return;
-    if (this.capped && this.clock > this.capped) this.capped = 0; // look again now and then
-    this.avg = lerp(this.avg ?? 1 / 60, Math.min(dt, (this.avg ?? 1 / 60) * 1.7), 0.04); // one hiccup is not a slow device
-    this.slow = this.avg > (this.post ? 1 / 50 : 1 / 38) ? this.slow + dt : 0;
-    if (this.capped || this.slow < (this.post ? 0.9 : 2.5)) return;
-    if (this.tried && this.avg > this.tried.avg * (this.post ? 0.985 : 0.93)) { // fewer pixels did not help: put them back
-      this.capped = this.clock + 25; this.sharpness(this.tried.ratio); this.tried = null;
-      if (this.avg > 1 / 27) this.onSlow?.(); // battery savers hold a phone at 30, which is fine; slower than that starts lower next time
-    } else if (this.ratio > 0.62) { this.tried = { avg: this.avg, ratio: this.ratio }; this.sharpness(Math.max(0.62, this.ratio * (this.post ? 0.88 : 0.75))); }
-    else { this.capped = Infinity; if (this.avg > 1 / 36) this.onSlow?.(); }
+    const a = (this.times ||= []); a.push(dt); if (a.length < 60) return; this.times = [];
+    const avg = a.reduce((x, y) => x + y, 0) / a.length, late = a.filter((d) => d > 1 / 60 * 1.45).length / a.length, p = this.probe; this.probe = null;
+    if (p?.down && avg > p.avg * 0.98 && this.ratio <= this.least * 1.02) { this.sharpness(p.ratio); this.rest = this.clock + 45; if (avg > 1 / 27) this.onSlow?.(); return; } // fewer pixels did not help, or something holds it at 30: put them back
+    if (p && !p.down && late > 0.12) { this.sharpness(p.ratio); this.top = p.ratio; this.good = 0; return; } // one step too far
+    if (late > 0.15) { this.good = 0; if (this.clock > (this.rest || 0) && this.ratio > this.least * 1.02) { this.top = Math.min(this.top ?? this.maxSharp, this.ratio * 0.95); this.probe = { down: 1, avg: p?.down ? p.avg : avg, ratio: p?.down ? p.ratio : this.ratio }; this.sharpness(Math.max(this.least, this.ratio * 0.84)); } return; }
+    if (late < 0.06 && ++this.good >= 4 && this.ratio < (this.top ?? this.maxSharp) * 0.99) { this.good = 0; this.probe = { ratio: this.ratio }; this.sharpness(Math.min(this.top ?? this.maxSharp, this.ratio * 1.1)); }
   }
 
   // Every figure side by side: ?scene=figures. One hero moving, as a strip of frames: &who=knight&do=run

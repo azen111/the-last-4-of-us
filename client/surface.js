@@ -44,7 +44,7 @@ export function noise() {
   noiseTex = new THREE.DataTexture(data, N, N);
   noiseTex.wrapS = noiseTex.wrapT = THREE.RepeatWrapping;
   noiseTex.minFilter = THREE.LinearMipmapLinearFilter; noiseTex.magFilter = THREE.LinearFilter;
-  noiseTex.generateMipmaps = true; noiseTex.anisotropy = 8; noiseTex.needsUpdate = true;
+  noiseTex.generateMipmaps = true; noiseTex.anisotropy = 3; noiseTex.needsUpdate = true;
   return noiseTex;
 }
 
@@ -54,6 +54,14 @@ vec3 bumpy(vec3 p, vec3 n, float h, float k) {
   vec3 dx = dFdx(p), dy = dFdy(p), r1 = cross(dy, n), r2 = cross(n, dx); float det = dot(dx, r1);
   return normalize(abs(det) * n - k * sign(det) * (dFdx(h) * r1 + dFdy(h) * r2));
 }`;
+// The night sky's glow never changes, so on rough things four numbers stand in for looking it up in a picture. Only what shines looks it up
+const SKYLIT = `#if defined(USE_ENVMAP) && defined(ENVMAP_TYPE_CUBE_UV)
+  vec3 skN = transformNormalByInverseViewMatrix(geometryNormal, viewMatrix);
+  iblIrradiance += PI * envMapIntensity * (vec3(0.0492, 0.0692, 0.1237) - skN.x * vec3(0.0034, 0.0030, 0.0027) - skN.y * vec3(0.0076, 0.0151, 0.0275) - skN.z * vec3(0.0049, 0.0025, 0.0041));
+  if (material.roughness > 0.55) { vec3 skR = transformNormalByInverseViewMatrix(reflect(-geometryViewDir, geometryNormal), viewMatrix);
+    radiance += envMapIntensity * (vec3(0.0492, 0.0692, 0.1237) - skR.x * vec3(0.0041, 0.0036, 0.0033) - skR.y * vec3(0.0090, 0.0180, 0.0328) - skR.z * vec3(0.0059, 0.0030, 0.0049)); }
+  else radiance += getIBLRadiance(geometryViewDir, geometryNormal, material.roughness);
+#endif`;
 let simple = false; // plain lighting for slow devices
 export const setSimple = (on) => { simple = on; };
 const base = (o) => (simple ? new THREE.MeshLambertMaterial(o) : new THREE.MeshStandardMaterial(o));
@@ -62,6 +70,7 @@ function patch(m, key, vertex, fragment, uniforms = {}) {
     Object.assign(s.uniforms, { tN: { value: noise() }, uT: time }, uniforms);
     for (const [k, v] of Object.entries(vertex)) s.vertexShader = s.vertexShader.replace(k, v);
     for (const [k, v] of Object.entries(fragment)) s.fragmentShader = s.fragmentShader.replace(k, v);
+    if (m.isMeshStandardMaterial) s.fragmentShader = s.fragmentShader.replace('#include <lights_fragment_maps>', SKYLIT);
   };
   m.customProgramCacheKey = () => key + simple;
   return m;
@@ -90,6 +99,9 @@ export const solidMaterial = (more = {}, snowy = false) => patch(base({ vertexCo
     vP = position; vS = surf; vO = normal; vW = normal;
     #ifdef USE_INSTANCING
       vP += instanceMatrix[3].xyz * 0.37; vW = mat3(instanceMatrix) * vW;
+    #endif
+    #ifdef USE_SKINNING
+      vW = mat3(skinMatrix) * vW;
     #endif
     vW = normalize(mat3(modelMatrix) * vW);`,
 }, {

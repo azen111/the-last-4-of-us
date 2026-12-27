@@ -5,6 +5,7 @@ import { View } from './view.js';
 import { HERO_COLOR } from './models.js';
 import * as H from './hud.js';
 import * as A from './audio.js';
+import * as C from './controls.js';
 const { $ } = H;
 
 const query = new URLSearchParams(location.search);
@@ -27,7 +28,7 @@ const auto = Math.min(handheld ? 1 : 2, Number(saved('l4level', 2)));
 const view = new View($('view'), LEVELS.includes(gfx) ? gfx : LEVELS[auto]);
 view.onSlow = () => { if (gfx === 'auto' && auto > 0) save('l4level', auto - 1); };
 
-const G = { ws: null, code: '', room: null, on: false, players: [], you: 0, world: null, snaps: [], last: null, body: null, pend: [], seq: 0, acc: 0, err: { x: 0, y: 0, z: 0 }, offset: null, shake: 0, over: false, time: 0 };
+const G = { ws: null, code: '', room: null, on: false, players: [], you: 0, world: null, snaps: [], last: null, body: null, pend: [], seq: 0, acc: 0, err: { x: 0, y: 0, z: 0 }, offset: null, shake: 0, over: false, time: 0, begun: 0, held: false, lag: 0.12, late: [], play: null };
 const cam = { yaw: 0, pitch: 0.22, dist: handheld ? 6.4 : 6 };
 const keys = {}, pad = { x: 0, z: 0, attack: false, special: false, use: false, jump: false };
 let sens = Number(saved('l4sens', 1)) || 1, muted = saved('l4mute', '0') === '1';
@@ -53,7 +54,7 @@ function connect(hello) {
 }
 const name = () => $('name').value.trim() || 'Hero';
 function goHome(msg = '') {
-  const ws = G.ws; G.ws = null; G.room = null; G.on = false; closeFilm(); if (ws) ws.close();
+  const ws = G.ws; G.ws = null; G.room = null; G.on = false; G.begun++; G.built = null; H.loaded(); closeFilm(); if (ws) ws.close();
   A.music(0); $('net').hidden = true; H.show('menu'); $('err').textContent = msg; if (document.pointerLockElement) document.exitPointerLock();
 }
 function handle(m) {
@@ -61,18 +62,38 @@ function handle(m) {
   if (m.k === 'ev') { for (const e of m.e) event(...e); return; }
   if (m.k === 'joined' && m.fresh !== 1) { goHome(/^(localhost|[\d.]+)$/.test(location.hostname) ? 'This is an old copy of the game that is still running. Close its window, start the game again, and open the new address.' : 'The game is being updated right now. Wait a minute, then reload this page.'); return; }
   if (m.k === 'joined') { returning = false; G.code = m.code; store.setItem('tok' + m.code, m.token); store.setItem('room', m.code); history.replaceState(null, '', '?' + new URLSearchParams({ ...(query.has('touch') && { touch: 1 }), room: m.code })); }
-  if (m.k === 'room') { G.room = m; if (!m.playing) { G.on = false; closeFilm(); H.lobby(m, (c) => send({ k: 'pick', c }), (v) => send({ k: 'level', v })); H.show('lobby'); turnScreen(); if (document.pointerLockElement) document.exitPointerLock(); } }
+  if (m.k === 'room') { G.room = m; if (!m.playing) { G.on = false; G.begun++; G.built = null; H.loaded(); closeFilm(); setTimeout(() => view.prepare(), 400); H.lobby(m, (c) => send({ k: 'pick', c }), (v) => send({ k: 'level', v })); H.show('lobby'); turnScreen(); if (document.pointerLockElement) document.exitPointerLock(); } }
   if (m.k === 'start') begin(m);
+  if (m.k === 'ready') H.readied(m.r);
+  if (m.k === 'count') { G.count = performance.now() / 1000 + m.n; counting(); }
+  if (m.k === 'go') begun();
   if (m.k === 'chat') H.chatLine({ ...m, color: G.players[m.i] && HERO_COLOR[G.players[m.i].cls] });
   if (m.k === 'err') { if (returning) { returning = false; store.removeItem('room'); goHome(); } else if (G.room) goHome(m.text); else { $('err').textContent = m.text; const w = G.ws; G.ws = null; w?.close(); } }
 }
-function begin(m) {
-  Object.assign(G, { players: m.players, you: m.you, world: buildWorld(m.seed), snaps: [], last: null, body: null, pend: [], seq: 0, offset: null, over: false, on: true, voting: false, asking: false, hunting: false, told: {}, evil: false, result: null, was: null }); closeFilm();
-  view.build(G.world, m.players, m.you);
+const painted = () => document.hidden ? Promise.resolve() : new Promise((r) => { let done = 0; const f = () => { if (!done++) setTimeout(r, 0); }; requestAnimationFrame(f); setTimeout(f, 120); }); // lets the screen show something before the next heavy piece of work
+async function begin(m) {
+  const mine = ++G.begun, key = m.seed + '|' + m.you + JSON.stringify(m.players.map((p) => p.cls)), again = G.built === key && view.scene; // back after a short drop: the island is still there
+  G.on = false; G.count = 0; G.went = !m.wait; if (m.n !== undefined) G.count = performance.now() / 1000 + m.n; closeFilm();
+  if (!again) {
+    G.built = null; H.loading(m, HARD[m.level]?.label || 'Normal'); H.readied(m.r || [1, 1, 1, 1]); const tell = async (k, quick) => { H.progress(k); if (!quick) await painted(); return mine !== G.begun; };
+    if (await tell(0.05)) return; if (await view.build(buildWorld(m.seed), m.players, m.you, tell) === false || await tell(1)) return; G.built = key;
+  }
+  Object.assign(G, { play: null, late: [], lag: 0.12, held: !G.went, players: m.players, you: m.you, world: again ? G.world : view.world, snaps: [], last: null, body: null, pend: [], seq: 0, offset: null, over: false, on: true, voting: false, asking: false, hunting: false, told: {}, evil: false, result: null, was: null });
   H.setup(m.players, m.you); H.show('hud'); turnScreen();
   $('plevel').textContent = 'Difficulty: ' + (HARD[m.level]?.label || 'Normal') + '. The match keeps going while this is open.';
   if (m.result) { G.over = true; H.end(m.result, G.players, G.you); } // came back after it ended: straight to the results
-  else if (!m.turned) H.shout('Find the 4 rune stones', 'They are hidden in the shrines: the purple marks on your map', 'gold', { icon: 'rune', secs: 5 });
+  G.fresh = !again && !m.result && !m.turned; send({ k: 'ready' });
+  if (!G.held) begun(); else if (G.count) counting();
+}
+// Everyone is ready: the island shows, and the seconds run down
+function counting() {
+  if (!G.on || !G.held) return; const n = Math.ceil(G.count - performance.now() / 1000 - 0.02); clearTimeout(G.tock);
+  if (n > 0) { H.countdown(n); A.play.count(n); G.tock = setTimeout(counting, Math.max(40, (G.count - performance.now() / 1000 - n + 1) * 1000)); }
+}
+function begun() {
+  G.went = true; clearTimeout(G.tock); if (!G.on) return; // still loading: in as soon as it is done
+  const first = G.held; G.held = false; G.offset = G.play = null; G.snaps = G.last ? [G.last] : []; H.loaded(first);
+  if (first) { A.play.count(0); lock(); } if (G.fresh) { G.fresh = false; H.shout('Find the 4 rune stones', 'They are hidden in the shrines: the purple marks on your map', 'gold', { icon: 'rune', secs: 5 }); }
 }
 
 const live = (s) => s.ph === 'play' || s.ph === 'hunt'; // when a hero can move
@@ -83,6 +104,9 @@ function snapshot(s) {
   const now = performance.now() / 1000, off = now - s.t;
   // Track the fastest arrivals, drifting slowly, so one late packet does not jerk everybody
   G.offset = G.offset === null ? off : off < G.offset ? off : G.offset + (off - G.offset) * 0.02;
+  // Everyone else is drawn a little in the past, so a late packet leaves no hole. How far depends on this connection: enough for 19 packets in 20
+  G.late.push(off - G.offset); if (G.late.length > 75) G.late.shift();
+  { const l = [...G.late].sort((a, b) => a - b), want = Math.min(0.4, Math.max(0.1, 0.085 + l[Math.floor(l.length * 0.95)])); G.lag += (want - G.lag) * (want > G.lag ? 0.2 : 0.015); }
   G.snaps.push(s); if (G.snaps.length > 30) G.snaps.shift();
   const first = !G.last; G.last = s; G.world.arena = !!s.W;
   const me = s.me, old = G.body && { ...G.body };
@@ -197,10 +221,10 @@ function event(k, a, b, c, d, e, f, g) {
   else if (k === 'dud') { S.empty(); H.toast(who(a) + ' read a trace, but it was only scratched there. Somebody is playing tricks.', 'evil', 6); }
   else if (k === 'doom') { G.doom = [a, b, c]; $('vote').hidden = true; }
   else if (k === 'hunt') {
-    S.witch(); S.chase(); A.music(1); const i = a === G.you, left = !i && G.doom?.[1] === G.you && G.doom[0] !== G.you, R = mobile ? 'the jump button' : 'Space';
+    S.witch(); S.chase(); A.music(1); const i = a === G.you, left = !i && G.doom?.[1] === G.you && G.doom[0] !== G.you, R = mobile ? 'the jump button' : C.keyName('jump');
     H.grand(i ? 'You are the witch' : 'The Witch', i ? 'Take all ' + b + ' of their souls' : left ? 'You were left behind. Watch, and hope' : caps(a) + ', who walked among you', 'evil', 3.4);
-    setTimeout(() => { if (!G.last?.W || G.over) return; if (i) H.toast('Your screen turns to the hero you face. Raise the scythe, wait for them to roll, then strike. ' + (mobile ? 'Hold the hand' : 'Hold E') + ' over a fallen hero to devour their soul.', 'good', 8);
-    else if (!left) { H.toast('Only her death brings the portal back. Dodge with ' + R + ' at the last moment, and your next hit does double.', 'good', 7); H.toast((mobile ? 'Hold the hand' : 'Hold E') + ' to drink and heal.' + (mobile ? '' : ' R turns lock-on off.'), 'good', 9); } }, 3600);
+    setTimeout(() => { if (!G.last?.W || G.over) return; if (i) H.toast('Your screen turns to the hero you face. Raise the scythe, wait for them to roll, then strike. ' + (mobile ? 'Hold the hand' : 'Hold ' + C.keyName('use')) + ' over a fallen hero to devour their soul.', 'good', 8);
+    else if (!left) { H.toast('Only her death brings the portal back. Dodge with ' + R + ' at the last moment, and your next hit does double.', 'good', 7); H.toast((mobile ? 'Hold the hand' : 'Hold ' + C.keyName('use')) + ' to drink and heal.' + (mobile ? '' : ' ' + C.keyName('lock') + ' turns lock-on off.'), 'good', 9); } }, 3600);
   }
   else if (k === 'claw') { view.claw(a, b, c, d); setTimeout(() => S.rend(nearHero(a)), c * 800); }
   else if (k === 'soar') { view.soar(a); S.soar(nearHero(a)); }
@@ -219,7 +243,7 @@ function event(k, a, b, c, d, e, f, g) {
   else if (k === 'crescent') { view.crescent(a, b, c, d, e); S.pierce(near(a, b)); }
   else if (k === 'devours') { S.whisper(); if (b === G.you) H.pop('She is taking your soul!', 'bad'); else if (a !== G.you) H.shout('Save ' + caps(b) + '!', 'She is devouring their soul. Hit her!', 'bad', { face: cls(b), secs: 2.2 }); }
   else if (k === 'devoured') { view.devoured(b); S.laugh(); S.dark(); G.shake = Math.max(G.shake, 0.4); if (b === G.you) H.grand('Your soul is taken', 'Your friends fight on without you', 'bad', 4); else H.shout(a === G.you ? 'Soul devoured' : caps(b) + ' is lost', a === G.you ? 'Their strength is yours' : 'Nobody can lift them now, and she has healed', a === G.you ? 'evil' : 'bad', { face: cls(b), secs: 2.8 }); }
-  else if (k === 'knees') { view.knees(a); S.kneel(); A.music(3); G.shake = 0.6; H.grand(a === G.you ? 'Get up!' : 'Finish her!', a === G.you ? 'Press attack as fast as you can' : (mobile ? 'Hold the hand' : 'Hold E') + ' beside her, before she rises again', a === G.you ? 'bad' : 'gold', 3); }
+  else if (k === 'knees') { view.knees(a); S.kneel(); A.music(3); G.shake = 0.6; H.grand(a === G.you ? 'Get up!' : 'Finish her!', a === G.you ? 'Press attack as fast as you can' : (mobile ? 'Hold the hand' : 'Hold ' + C.keyName('use')) + ' beside her, before she rises again', a === G.you ? 'bad' : 'gold', 3); }
   else if (k === 'risen') { view.scream(a); S.scream(1); A.music(2); G.shake = 0.8; H.grand(a === G.you ? 'You rise again' : 'She rises again', a === G.you ? 'Make them pay' : 'Next time, finish her', 'evil', 3); }
   else if (k === 'ward') { if (a === G.you && !(G.wardAt > G.time - 1)) { G.wardAt = G.time; S.block(0.6); H.pop('Nothing can hurt her now', 'dim'); } }
   else if (k === 'dusk') { S.thunder(); H.shout('The storm closes in', G.last?.W?.i === G.you ? 'It will not hurt you' : 'Bring her down before it reaches the middle', 'evil', { icon: 'skull', secs: 3.2 }); }
@@ -238,12 +262,13 @@ function event(k, a, b, c, d, e, f, g) {
 
 // ---- Keyboard, mouse and touch --------------------------------------------------------------------------
 const typing = () => /INPUT/.test(document.activeElement?.tagName || '') && document.activeElement.type !== 'range';
-const busy = () => !G.on || G.over || G.voting || G.asking || !!view.film || !$('pause').hidden;
+const busy = () => !G.on || G.held || C.editing() || G.over || G.voting || G.asking || !!view.film || !$('pause').hidden;
 const openChat = () => { $('chat').hidden = false; $('hud').classList.add('typing'); $('chatin').focus(); if (document.pointerLockElement) document.exitPointerLock(); };
 const closeChat = () => { $('chat').hidden = true; $('hud').classList.remove('typing'); $('chatin').blur(); };
 const lock = (soon) => { if (!mobile && (soon || !busy()) && !document.pointerLockElement) { try { $('view').requestPointerLock()?.catch?.(() => {}); } catch { /* drag to look instead */ } } };
 addEventListener('keydown', (e) => {
   if (typing()) { if (e.key === 'Escape') closeChat(); return; }
+  if (C.editing()) return;
   if (!G.on) return;
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.code)) e.preventDefault();
   if (e.repeat) return;
@@ -251,9 +276,9 @@ addEventListener('keydown', (e) => {
   if (G.asking && (e.code === 'KeyY' || e.code === 'KeyN')) $(e.code === 'KeyY' ? 'oyes' : 'ono').click();
   if (busy()) return;
   if (e.code === 'Enter') { e.preventDefault(); openChat(); }
-  if (e.code === 'KeyM') $('map').classList.toggle('large');
+  if (e.code === C.keyOf.map) $('map').classList.toggle('large');
   if (e.code === 'Escape') $('pause').hidden = false;
-  if (e.code === 'KeyR' && G.last?.W) { G.noLock = !G.noLock; H.toast(G.noLock ? 'Lock-on is off. Press R to turn it on.' : 'Lock-on is on.', '', 2); }
+  if (e.code === C.keyOf.lock && G.last?.W) { G.noLock = !G.noLock; H.toast(G.noLock ? 'Lock-on is off. Press ' + C.keyName('lock') + ' to turn it on.' : 'Lock-on is on.', '', 2); }
   if (/^Digit[1-5]$/.test(e.code) && G.last?.me.hunt) power(['snare', 'shades', 'blink', 'nova', 'reap'][Number(e.code[5]) - 1]);
   if (/^Digit[1-5]$/.test(e.code) && G.last?.me.evil) power(['summon', 'dark', 'curse', 'fake', 'ritual'][Number(e.code[5]) - 1]);
 });
@@ -271,16 +296,16 @@ const look = (dx, dy, k = 0.0026) => { G.free = Math.min(0.7, (G.free || 0) + Ma
 }
 { // fingers
   let stick = null, eye = null, ex = 0, ey = 0;
-  const move = (t) => { const r = $('stick').getBoundingClientRect(); let x = (t.clientX - r.left - r.width / 2) / (r.width / 2), y = (t.clientY - r.top - r.height / 2) / (r.height / 2); const d = Math.hypot(x, y); if (d > 1) { x /= d; y /= d; } pad.x = d < 0.15 ? 0 : x; pad.z = d < 0.15 ? 0 : -y; $('stick').firstChild.style.transform = `translate(${x * 40}px, ${y * 40}px)`; $('stick').classList.add('on'); };
+  const move = (t) => { const r = $('stick').getBoundingClientRect(); let x = (t.clientX - r.left - r.width / 2) / (r.width / 2), y = (t.clientY - r.top - r.height / 2) / (r.height / 2); const d = Math.hypot(x, y); if (d > 1) { x /= d; y /= d; } pad.x = d < 0.15 ? 0 : x; pad.z = d < 0.15 ? 0 : -y; $('stick').firstChild.style.transform = `translate(${x * r.width * 0.3}px, ${y * r.width * 0.3}px)`; $('stick').classList.add('on'); };
   // The stick jumps to wherever the thumb lands
-  const plant = (t) => { const s = $('stick'); s.style.transform = ''; const r = s.getBoundingClientRect(), hw = r.width / 2, x = Math.max(hw + 6, t.clientX), y = Math.min(innerHeight - hw - 6, t.clientY); s.style.transform = `translate(${x - r.left - hw}px, ${y - r.top - hw}px)`; };
+  const plant = (t) => { const s = $('stick'); s.style.transform = ''; const r = s.getBoundingClientRect(), hw = r.width / 2, x = Math.min(innerWidth - hw - 6, Math.max(hw + 6, t.clientX)), y = Math.min(innerHeight - hw - 6, t.clientY); s.style.transform = `translate(${x - r.left - hw}px, ${y - r.top - hw}px)`; };
   addEventListener('touchstart', (e) => {
     A.wake(); if (busy()) return;
     for (const t of e.changedTouches) {
       const b = t.target.closest?.('button, form, input');
       if (b && b.id !== 'tatk' && b.id !== 'tatk2') continue; // the attack thumb can also turn the camera
       if (b) { if (eye === null) { eye = t.identifier; ex = t.clientX; ey = t.clientY; } continue; }
-      if (t.clientX < innerWidth * 0.42 && t.clientY > innerHeight * 0.35 && stick === null) { stick = t.identifier; plant(t); move(t); }
+      if (stick === null && C.steers(t.clientX, t.clientY)) { stick = t.identifier; plant(t); move(t); }
       else if (eye === null) { eye = t.identifier; ex = t.clientX; ey = t.clientY; }
     }
   }, { passive: true });
@@ -289,15 +314,15 @@ const look = (dx, dy, k = 0.0026) => { G.free = Math.min(0.7, (G.free || 0) + Ma
   addEventListener('touchend', (e) => { up(e); if (G.on) goFull(); }); addEventListener('touchcancel', up);
   for (const [id, k, ic] of [['tatk', 'attack', null], ['tatk2', 'attack', null], ['tsp', 'special', null], ['tuse', 'use', 'hand'], ['tjump', 'jump', null]]) {
     const b = $(id); if (ic) b.append(H.icon(ic));
-    const set = (on) => (e) => { e.preventDefault(); pad[k] = on; b.classList.toggle('held', on); };
+    const set = (on) => (e) => { if (C.editing()) return; e.preventDefault(); pad[k] = on; b.classList.toggle('held', on); };
     b.addEventListener('pointerdown', set(true)); for (const n of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(n, set(false));
   }
 }
 function input() {
-  const off = busy() || typing(), on = (...c) => !off && c.some((k) => keys[k]);
-  const mx = off ? 0 : pad.x + (on('KeyD') ? 1 : 0) - (on('KeyA') ? 1 : 0), mz = off ? 0 : pad.z + (on('KeyW', 'ArrowUp') ? 1 : 0) - (on('KeyS', 'ArrowDown') ? 1 : 0);
-  const jump = on('Space') || (!off && (pad.jump || pad.hop > 0)); if (pad.hop > 0) pad.hop--;
-  return { mx: Math.max(-1, Math.min(1, mx)), mz: Math.max(-1, Math.min(1, mz)), yaw: cam.yaw, jump, b: (jump ? 1 : 0) | (on('KeyF') || (!off && pad.attack) ? 2 : 0) | (on('KeyQ') || (!off && pad.special) ? 4 : 0) | (on('KeyE') || (!off && pad.use) ? 8 : 0) };
+  const off = busy() || typing(), K = C.keyOf, on = (...c) => !off && c.some((k) => keys[k]);
+  const mx = off ? 0 : pad.x + (on(K.right) ? 1 : 0) - (on(K.left) ? 1 : 0), mz = off ? 0 : pad.z + (on(K.fwd, 'ArrowUp') ? 1 : 0) - (on(K.back, 'ArrowDown') ? 1 : 0);
+  const jump = on(K.jump) || (!off && (pad.jump || pad.hop > 0)); if (pad.hop > 0) pad.hop--;
+  return { mx: Math.max(-1, Math.min(1, mx)), mz: Math.max(-1, Math.min(1, mz)), yaw: cam.yaw, jump, b: (jump ? 1 : 0) | (on(K.attack) || (!off && pad.attack) ? 2 : 0) | (on(K.special) || (!off && pad.special) ? 4 : 0) | (on(K.use) || (!off && pad.use) ? 8 : 0) };
 }
 
 // ---- Full screen on phones ---------------------------------------------------------------------------------
@@ -325,7 +350,7 @@ function loop(now) {
   G.acc = Math.min(0.2, G.acc + dt);
   while (G.acc >= STEP) {
     G.acc -= STEP;
-    if (!live(s)) continue;
+    if (!live(s) || G.held) continue;
     const i = input(); i.seq = ++G.seq;
     send({ k: 'in', s: i.seq, x: +i.mx.toFixed(2), z: +i.mz.toFixed(2), w: +i.yaw.toFixed(3), b: i.b });
     i.mx = +i.mx.toFixed(2); i.mz = +i.mz.toFixed(2); i.yaw = +i.yaw.toFixed(3);
@@ -337,12 +362,14 @@ function loop(now) {
   const fade = Math.exp(-10 * dt); G.err.x *= fade; G.err.y *= fade; G.err.z *= fade;
 
   // Everyone else is drawn a moment in the past, between two known positions
-  const t = now / 1000 - G.offset - 0.11;
+  const aimAt = now / 1000 - G.offset - G.lag, gap = G.play === null ? 9 : aimAt - G.play - dt;
+  const t = (G.play = Math.abs(gap) > 0.5 ? aimAt : G.play + dt + Math.max(-0.3 * dt, Math.min(0.3 * dt, gap * Math.min(1, dt * 4)))); // speeds up or slows down a little, never jumps
   let a = G.snaps[0], b = a;
   for (const q of G.snaps) { if (q.t <= t) a = q; if (q.t > t) { b = q; break; } b = q; }
-  const k = b.t > a.t ? Math.min(1, Math.max(0, (t - a.t) / (b.t - a.t))) : 1;
+  if (a === b && G.snaps.length > 1 && t > b.t) a = G.snaps[G.snaps.length - 2]; // the next packet is late: carry on the way they were going, for a moment
+  const k = b.t > a.t ? Math.min(1 + 0.12 / (b.t - a.t), Math.max(0, (t - a.t) / (b.t - a.t))) : 1;
   const players = b.P.map((p, i) => {
-    const o = a.P[i], jumpy = Math.hypot(p[0] - o[0], p[2] - o[2]) > 6 ? 1 : k, live = s.P[i];
+    const o = a.P[i], jumpy = Math.hypot(p[0] - o[0], p[2] - o[2]) > 6 ? 1 : p[5] === 'up' ? k : Math.min(1, k), live = s.P[i];
     return { x: mix(o[0], p[0], jumpy), y: mix(o[1], p[1], jumpy), z: mix(o[2], p[2], jumpy), yaw: spin(o[3], p[3], jumpy), st: live[5], carry: live[6], act: live[7], shield: live[8], light: live[9], ritual: live[11] > 0 ? 1 : 0, hide: live[12], cls: G.players[i].cls };
   });
   const me = players[G.you], u = live(s) ? G.acc / STEP : 1, w = G.was || G.body;
@@ -358,7 +385,9 @@ function loop(now) {
   G.red = Math.max(0, (G.red || 0) - dt * 2.2);
   if (!['rally', 'turn'].includes(view.film?.kind) && view.film?.t >= view.film?.len) showResult();
   if (!s.me.evil && !s.me.hunt) $('vig').style.opacity = Math.max(G.red * 0.6, s.P[G.you][5] === 'down' ? 0.7 : 0);
-  view.frame({ dt, time: G.time, cam, players, enemies, runes: s.runes, repair: s.rep, ready: s.W ? !!s.W.open : s.runes >= 4 && s.rep >= globalThis.CONFIG.portal_need.value, witch: s.W || null, dark: s.dark, shrines: s.S, loose: s.L, crystals: s.me.evil?.cr, traces: s.T, lock: lockOn, ritual: s.P.some((p) => p[11] > 0), phase: s.ph, shake: G.shake });
+  G.fly = G.held ? 1 : (G.fly || 0) * Math.exp(-3.2 * dt); // before the start the camera hangs high over the portal, then drops in behind you
+  const from = G.fly > 0.002 ? { yaw: cam.yaw + G.fly * 0.5, pitch: mix(cam.pitch, 0.5, G.fly), dist: cam.dist + G.fly * 9 } : cam;
+  view.frame({ dt, time: G.time, cam: from, players, enemies, runes: s.runes, repair: s.rep, ready: s.W ? !!s.W.open : s.runes >= 4 && s.rep >= globalThis.CONFIG.portal_need.value, witch: s.W || null, dark: s.dark, shrines: s.S, loose: s.L, crystals: s.me.evil?.cr, traces: s.T, lock: lockOn, ritual: s.P.some((p) => p[11] > 0), phase: s.ph, shake: G.shake });
   H.compass(s, G.you, { x: me.x, z: me.z, yaw: cam.yaw });
   if ((G.mapT = (G.mapT || 0) - dt) <= 0) { G.mapT = 0.08; H.drawMap(s, G.world, G.you, { x: me.x, z: me.z, yaw: cam.yaw, players: G.players }); }
 }
@@ -376,6 +405,7 @@ function aimLock(s, P, dt) {
   return G.aim;
 }
 
+C.start();
 // ---- Buttons --------------------------------------------------------------------------------------------------
 for (const c of H.CAST) { const i = H.face(c); i.style.setProperty('--c', HERO_COLOR[c]); $('cast').append(i); }
 $('name').value = saved('l4name', '');
@@ -399,6 +429,7 @@ $('skip').onclick = () => view.film?.skip();
 $('again').onclick = () => send({ k: 'again' });
 $('revok').onclick = () => { $('reveal').hidden = true; lock(); };
 $('resume').onclick = () => { $('pause').hidden = true; lock(); };
+for (const id of ['ctl1', 'ctl2']) $(id).onclick = () => { for (const k of ['menu', 'pause']) $(k).inert = true; pad.attack = pad.special = pad.use = pad.jump = false; C.openControls(mobile, () => { for (const k of ['menu', 'pause']) $(k).inert = false; }); };
 $('sens').value = sens; $('sens').oninput = () => { sens = Number($('sens').value); save('l4sens', sens); };
 $('chat').onsubmit = (e) => { e.preventDefault(); const t = $('chatin').value.trim(); if (t) send({ k: 'chat', t }); $('chatin').value = ''; closeChat(); lock(); };
 $('vchat').onsubmit = (e) => { e.preventDefault(); const t = $('vin').value.trim(); if (t) send({ k: 'chat', t }); $('vin').value = ''; };
